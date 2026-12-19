@@ -1,0 +1,51 @@
+[package]
+name = "terminalus"
+version = "0.2.0"
+description = "SSH client for macOS, Windows and Android"
+edition = "2024"
+
+[lib]
+name = "terminalus_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-clipboard-manager = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time", "net", "rt", "macros"] }
+russh = { version = "0.66", default-features = false, features = [
+  "ring", "flate2", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm",
+  "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1",
+] }
+rand = "0.10"
+# Not used directly: lets russh read PKCS#8 keys encrypted by older OpenSSL and LibreSSL.
+pkcs8 = { version = "0.11", features = ["sha1-insecure", "3des"] }
+chacha20poly1305 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+russh-sftp = "4.0.0"
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full"] }
+tempfile = "3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+strip = true
+
+# RSA generation is unusably slow without optimisation.
+[profile.dev.package."*"]
+opt-level = 2
