@@ -10,7 +10,7 @@ use russh_sftp::protocol::{OpenFlags, StatusCode};
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-pub const CANCELLED: &str = "Передача отменена";
+pub const CANCELLED: &str = "Transfer cancelled";
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -39,14 +39,14 @@ pub struct Progress {
 pub fn explain(e: Error) -> String {
     match &e {
         Error::Status(s) => match s.status_code {
-            StatusCode::NoSuchFile => "Файл или папка не найдены".into(),
-            StatusCode::PermissionDenied => "Недостаточно прав".into(),
-            StatusCode::NoConnection | StatusCode::ConnectionLost => "Соединение прервано".into(),
-            StatusCode::Failure => "Сервер отклонил операцию".into(),
-            _ => format!("Ошибка сервера: {e}"),
+            StatusCode::NoSuchFile => "File or folder not found".into(),
+            StatusCode::PermissionDenied => "Permission denied".into(),
+            StatusCode::NoConnection | StatusCode::ConnectionLost => "Connection lost".into(),
+            StatusCode::Failure => "The server refused the operation".into(),
+            _ => format!("Server error: {e}"),
         },
-        Error::Timeout => "Сервер не отвечает".into(),
-        _ => format!("Ошибка SFTP: {e}"),
+        Error::Timeout => "The server is not responding".into(),
+        _ => format!("SFTP error: {e}"),
     }
 }
 
@@ -58,7 +58,7 @@ pub fn join(dir: &str, name: &str) -> String {
 pub fn check_name(name: &str) -> Result<&str, String> {
     let name = name.trim();
     if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']) {
-        return Err("Недопустимое имя".into());
+        return Err("Invalid name".into());
     }
     Ok(name)
 }
@@ -125,7 +125,7 @@ pub async fn remove(sftp: &SftpSession, path: &str) -> Result<(), String> {
 
 pub async fn rename(sftp: &SftpSession, from: &str, to: &str) -> Result<(), String> {
     if sftp.symlink_metadata(to).await.is_ok() {
-        return Err("Такое имя уже занято".into());
+        return Err("That name is already taken".into());
     }
     sftp.rename(from, to).await.map_err(explain)
 }
@@ -155,7 +155,7 @@ pub async fn upload(
 ) -> Result<(), String> {
     let existed = sftp.symlink_metadata(path).await.is_ok();
     if existed && !overwrite {
-        return Err("Файл с таким именем уже есть".into());
+        return Err("A file with that name already exists".into());
     }
     let mut flags = OpenFlags::CREATE | OpenFlags::WRITE | OpenFlags::TRUNCATE;
     if !existed {
@@ -176,7 +176,7 @@ async fn copy(
     cancel: &AtomicBool,
     progress: impl Fn(Progress),
 ) -> Result<(), String> {
-    let fail = |e: std::io::Error| format!("Передача прервана: {e}");
+    let fail = |e: std::io::Error| format!("Transfer failed: {e}");
     let mut buffer = vec![0; 256 * 1024];
     let mut done = 0;
     let mut reported = Instant::now();

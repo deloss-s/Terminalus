@@ -1,5 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <rect x="84" y="84" width="856" height="856" rx="200" fill="#1c2226"/>
-  <path d="M230 512h330M760 330v364" fill="none" stroke="#ff7a5c" stroke-width="84" stroke-linecap="round"/>
-  <circle cx="604" cy="512" r="92" fill="#e8ece9" stroke="#ff7a5c" stroke-width="64"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b2b4c"/><stop offset="1" stop-color="#0f0f1c"/></linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a658f"/><stop offset="0.5" stop-color="#2a3150"/><stop offset="1" stop-color="#5c3763"/></linearGradient>
+    <linearGradient id="neon" gradientUnits="userSpaceOnUse" x1="300" y1="0" x2="720" y2="0"><stop offset="0" stop-color="#2fe0f0"/><stop offset="0.4" stop-color="#2fe0f0"/><stop offset="0.55" stop-color="#ff7ccb"/><stop offset="1" stop-color="#ff7ccb"/></linearGradient>
+    <filter id="wide" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="46"/></filter>
+    <filter id="near" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="15"/></filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#tile)"/>
+  <rect x="104" y="104" width="816" height="816" rx="182" fill="none" stroke="url(#rim)" stroke-width="8"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="74">
+    <g stroke="url(#neon)"><path filter="url(#wide)" opacity="0.55" d="M296 352l168 150-168 150M540 672h190"/><path filter="url(#near)" opacity="0.8" d="M296 352l168 150-168 150M540 672h190"/></g>
+    <path stroke="url(#neon)" d="M540 672h190"/><path stroke="#f2feff" d="M296 352l168 150-168 150"/>
+  </g>
 </svg>

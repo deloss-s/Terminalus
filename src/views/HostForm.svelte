@@ -5,14 +5,14 @@
   import { api, type Host } from "../lib/api.ts";
   import { app } from "../lib/state.svelte.ts";
 
-  let { host, group: inGroup = "", onclose }: { host: Host | null; group?: string; onclose: () => void } = $props();
+  let { host, onclose }: { host: Host | null; onclose: () => void } = $props();
 
   const initial = untrack(() => host);
   let label = $state(initial?.label ?? "");
   let address = $state(initial?.address ?? "");
   let port = $state<number | null>(initial?.port ?? 22);
   let username = $state(initial?.username ?? "root");
-  let group = $state(untrack(() => initial?.group ?? inGroup));
+  let group = $state(initial?.group ?? "");
   let keyId = $state(initial?.keyId ?? "");
   let password = $state("");
   let dropPassword = $state(false);
@@ -22,7 +22,7 @@
 
   async function save(connect: boolean) {
     if (!port || !Number.isInteger(port) || port < 1 || port > 65535) {
-      error = "Порт должен быть от 1 до 65535";
+      error = "The port must be between 1 and 65535";
       return;
     }
     busy = true;
@@ -52,10 +52,10 @@
   async function duplicate() {
     try {
       const { hasPassword: _, ...rest } = initial!;
-      await api.saveHost({ ...rest, id: null, label: `${rest.label} (копия)`, password: null });
+      await api.saveHost({ ...rest, id: null, label: `${rest.label} (copy)`, password: null });
       await app.refresh();
       onclose();
-      app.say("Копия создана, пароль в неё не переносится");
+      app.say("Copy created, without the password");
     } catch (e) {
       error = String(e);
     }
@@ -74,41 +74,41 @@
 
 <aside class="panel">
   <div class="head">
-    <h2>{initial ? "Изменить хост" : "Новый хост"}</h2>
-    <button class="icon-btn" aria-label="Закрыть" onclick={onclose}><Icon name="close" /></button>
+    <h2>{initial ? "Edit host" : "New host"}</h2>
+    <button class="icon-btn" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
   </div>
   <form onsubmit={(e) => { e.preventDefault(); save(false); }}>
     <div class="pair">
-      <label class="field">Адрес<input bind:value={address} placeholder="192.168.0.10 или example.com" autocapitalize="off" autocomplete="off" spellcheck="false" inputmode="url" /></label>
-      <label class="field">Порт<input type="number" min="1" max="65535" bind:value={port} /></label>
+      <label class="field">Address<input bind:value={address} placeholder="192.168.0.10 or example.com" autocapitalize="off" autocomplete="off" spellcheck="false" inputmode="url" /></label>
+      <label class="field">Port<input type="number" min="1" max="65535" bind:value={port} /></label>
     </div>
-    <label class="field">Название<input bind:value={label} placeholder={address || "Как в списке"} autocomplete="off" /></label>
-    <label class="field">Группа<input bind:value={group} list="groups" placeholder="Например, Дом" autocomplete="off" /></label>
+    <label class="field">Name<input bind:value={label} placeholder={address || "Shown in the list"} autocomplete="off" /></label>
+    <label class="field">Group<input bind:value={group} list="groups" placeholder="For example, Home" autocomplete="off" /></label>
     <datalist id="groups">{#each groups as g}<option value={g}></option>{/each}</datalist>
-    <label class="field">Имя пользователя<input bind:value={username} autocapitalize="off" autocomplete="off" spellcheck="false" /></label>
+    <label class="field">Username<input bind:value={username} autocapitalize="off" autocomplete="off" spellcheck="false" /></label>
     <label class="field">
-      SSH-ключ
+      SSH key
       <select bind:value={keyId}>
-        <option value="">Без ключа</option>
+        <option value="">No key</option>
         {#each app.keys as key (key.id)}<option value={key.id}>{key.name} ({key.kind})</option>{/each}
       </select>
     </label>
     <label class="field">
-      Пароль
+      Password
       <input type="password" bind:value={password} disabled={dropPassword} autocomplete="new-password"
-        placeholder={initial?.hasPassword ? "Сохранён. Введите новый, чтобы заменить" : "Можно не сохранять: спросит при входе"} />
+        placeholder={initial?.hasPassword ? "Saved. Type a new one to replace it" : "Optional: asked when you connect"} />
     </label>
     {#if initial?.hasPassword}
-      <label class="check"><input type="checkbox" bind:checked={dropPassword} /> Удалить сохранённый пароль</label>
+      <label class="check"><input type="checkbox" bind:checked={dropPassword} /> Delete the saved password</label>
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="row">
-      <button class="btn primary" disabled={busy}>Сохранить</button>
-      <button type="button" class="btn" disabled={busy} onclick={() => save(true)}>Сохранить и подключиться</button>
+      <button class="btn primary" disabled={busy}>Save</button>
+      <button type="button" class="btn" disabled={busy} onclick={() => save(true)}>Save and connect</button>
     </div>
     {#if initial}
-      <button type="button" class="btn" onclick={duplicate}><Icon name="copy" size={18} />Дублировать</button>
-      <Confirm label="Удалить хост" confirm="Хост и его сохранённый пароль будут удалены с этого устройства." onconfirm={remove} />
+      <button type="button" class="btn" onclick={duplicate}><Icon name="copy" size={18} />Duplicate</button>
+      <Confirm label="Delete host" confirm="The host and its saved password will be deleted from this device." onconfirm={remove} />
     {/if}
   </form>
 </aside>

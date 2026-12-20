@@ -1,9 +1,10 @@
 import { mount } from "svelte";
 import "@fontsource-variable/onest";
-import "@fontsource/jetbrains-mono/400.css";
-import "@fontsource/jetbrains-mono/700.css";
 import "@xterm/xterm/css/xterm.css";
+import "./fonts/fonts.css";
 import "./app.css";
 import App from "./App.svelte";
+import { app } from "./lib/state.svelte.ts";
 
-mount(App, { target: document.getElementById("app")! });
+// Settings first, so the page never shows in the wrong theme.
+app.loadSettings().then(() => mount(App, { target: document.getElementById("app")! }));

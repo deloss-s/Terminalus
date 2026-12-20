@@ -18,16 +18,16 @@
 >
   {#if question.type === "hostKey"}
     {#if question.previous}
-      <h2 class="error">Ключ сервера изменился</h2>
+      <h2 class="error">The server's key has changed</h2>
       <p>
-        {question.address}:{question.port} предъявил не тот ключ, что раньше. Так бывает после переустановки
-        сервера, но это может быть и подмена. Если вы ничего не меняли, не подключайтесь.
+        {question.address}:{question.port} presented a different key than before. This happens when a server is
+        reinstalled, but it can also be an attack. If you changed nothing, do not connect.
       </p>
-      <p class="muted">Был<br /><span class="mono copyable">{question.previous}</span></p>
-      <p class="muted">Стал<br /><span class="mono copyable">{question.fingerprint}</span></p>
+      <p class="muted">Before<br /><span class="mono copyable">{question.previous}</span></p>
+      <p class="muted">Now<br /><span class="mono copyable">{question.fingerprint}</span></p>
     {:else}
-      <h2>Новый сервер</h2>
-      <p>Вы впервые подключаетесь к {question.address}:{question.port}. Сверьте отпечаток ключа, если он вам известен.</p>
+      <h2>New server</h2>
+      <p>This is your first connection to {question.address}:{question.port}. Compare the key fingerprint if you know it.</p>
       <p class="muted">{question.algorithm}<br /><span class="mono copyable">{question.fingerprint}</span></p>
     {/if}
   {:else}
@@ -40,14 +40,14 @@
       </label>
     {/each}
     {#if question.canSave}
-      <label class="check"><input type="checkbox" bind:checked={save} /> Сохранить пароль</label>
+      <label class="check"><input type="checkbox" bind:checked={save} /> Save password</label>
     {/if}
   {/if}
   <div class="row">
     <button type="submit" class="btn {question.type === 'hostKey' && question.previous ? 'danger' : 'primary'}">
-      {question.type === "ask" ? "Войти" : question.previous ? "Доверять новому ключу" : "Доверять и подключиться"}
+      {question.type === "ask" ? "Sign in" : question.previous ? "Trust the new key" : "Trust and connect"}
     </button>
-    <button type="button" class="btn" onclick={() => onreply({ accept: false })}>Отмена</button>
+    <button type="button" class="btn" onclick={() => onreply({ accept: false })}>Cancel</button>
   </div>
 </form>
 

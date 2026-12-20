@@ -1,6 +1,6 @@
 [package]
 name = "terminalus"
-version = "0.2.0"
+version = "0.9.0"
 description = "SSH client for macOS, Windows and Android"
 edition = "2024"
 
@@ -29,12 +29,16 @@ uuid = { version = "1", features = ["v4"] }
 russh-sftp = "4.0.0"
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
+argon2 = "0.5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+tauri-plugin-window-state = "2"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full"] }

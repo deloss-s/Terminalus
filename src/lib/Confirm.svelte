@@ -9,7 +9,7 @@
     <p class="muted">{confirm}</p>
     <div class="row">
       <button type="button" class="btn danger" onclick={onconfirm}>{label}</button>
-      <button type="button" class="btn" onclick={() => (asking = false)}>Отмена</button>
+      <button type="button" class="btn" onclick={() => (asking = false)}>Cancel</button>
     </div>
   </div>
 {:else}

@@ -2,16 +2,26 @@
   import { onMount, untrack } from "svelte";
   import { Terminal } from "@xterm/xterm";
   import { FitAddon } from "@xterm/addon-fit";
+  import { WebglAddon } from "@xterm/addon-webgl";
   import Icon from "../lib/Icon.svelte";
   import Cover from "../lib/Cover.svelte";
   import { api, type Question as Q } from "../lib/api.ts";
-  import { app, isMac, type Tab } from "../lib/state.svelte.ts";
+  import { app, isAndroid, isMac, type Tab } from "../lib/state.svelte.ts";
   import { copy, paste } from "../lib/clipboard.ts";
+  import { loadFont } from "../lib/fonts.ts";
   import { diffInput, keySequence, withMods, type Mods } from "../lib/input.ts";
 
-  let { tab, visible }: { tab: Tab; visible: boolean } = $props();
+  let { tab, visible, active, dock }: {
+    tab: Tab;
+    visible: boolean;
+    /** Of the visible ones, the tab that gets the keys. */
+    active: boolean;
+    /** Below all of them: the place for the extra keys. */
+    dock?: HTMLElement;
+  } = $props();
 
-  const touch = matchMedia("(pointer: coarse)").matches;
+  // Always on Android: with a stylus or a mouse around, the query may say "fine".
+  const touch = isAndroid || matchMedia("(pointer: coarse)").matches;
   let box: HTMLDivElement;
   let field = $state<HTMLTextAreaElement>();
   let status = $state("");
@@ -23,28 +33,45 @@
   let alive = true;
   let attempt = 0;
 
+  const family = (name: string) => `"${name}", monospace`;
   const term = new Terminal({
-    fontFamily: '"JetBrains Mono", monospace',
+    fontFamily: untrack(() => family(app.fontFamily)),
     fontSize: untrack(() => app.fontSize),
     cursorBlink: true,
     scrollback: 10000,
     macOptionIsMeta: true,
-    theme: {
-      background: "#0e1113", foreground: "#dfe5e1", cursor: "#ff7a5c", cursorAccent: "#0e1113",
-      selectionBackground: "#ff7a5c55",
-      black: "#22292d", red: "#f2707c", green: "#6ccb9f", yellow: "#e9bd5b",
-      blue: "#62aee6", magenta: "#b794f0", cyan: "#5cc5c9", white: "#cfd6d2",
-      brightBlack: "#6d7a7e", brightRed: "#ff919b", brightGreen: "#8fe3bc", brightYellow: "#ffd880",
-      brightBlue: "#8cc8f7", brightMagenta: "#cfb3ff", brightCyan: "#84e0e3", brightWhite: "#ffffff",
-    },
+    theme: untrack(() => app.palette),
   });
   const fit = new FitAddon();
+
+  // Chromium shows gaps in lines and frames made of characters when a screen pixel
+  // is not a whole part of a CSS one. WebGL draws them itself, pixel by pixel.
+  // Only the visible tab has it: the number of contexts is limited.
+  let webgl: WebglAddon | null = null;
+  let fontReady = $state(false);
+  function sharpen(on: boolean) {
+    if (isMac || on === !!webgl) return;
+    if (!on) {
+      webgl?.dispose();
+      webgl = null;
+      return;
+    }
+    try {
+      const addon = new WebglAddon();
+      // The system takes the context away from a background app.
+      addon.onContextLoss(() => sharpen(false));
+      term.loadAddon(addon);
+      webgl = addon;
+    } catch {
+      // No WebGL: the ordinary renderer stays.
+    }
+  }
 
   async function connect() {
     const mine = ++attempt;
     if (session) api.close(session);
     session = "";
-    [error, question, status] = ["", null, "Подключение"];
+    [error, question, status] = ["", null, "Connecting"];
     tab.state = "connecting";
     let unacked = 0;
     const current = () => alive && mine === attempt;
@@ -99,7 +126,7 @@
     if (visible && box?.offsetWidth) fit.fit();
   }
   function focus() {
-    if (!visible || question) return;
+    if (!active || question) return;
     if (touch) field?.focus();
     else term.focus();
   }
@@ -115,6 +142,8 @@
       field.setSelectionRange(PAD.length, PAD.length);
     }
   }
+  // xterm draws a live cursor only while its own field, unused here, has the focus.
+  const focused = (on: boolean) => term.textarea?.dispatchEvent(new FocusEvent(on ? "focus" : "blur"));
   function oninput(e: Event) {
     const { erase, text } = diffInput(typed, field!.value);
     typed = field!.value;
@@ -278,14 +307,16 @@
     const observer = new ResizeObserver(refit);
     observer.observe(box);
     // Measure with the real font, not the fallback.
-    document.fonts.load(`${app.fontSize}px "JetBrains Mono"`).finally(() => {
+    loadFont(app.fontFamily).then(() => {
       if (!alive) return;
+      fontReady = true;
       refit();
       connect();
     });
     return () => {
       alive = false;
       observer.disconnect();
+      sharpen(false);
       if (session) api.close(session);
       term.dispose();
     };
@@ -296,43 +327,71 @@
     refit();
   });
   $effect(() => {
-    if (visible)
-      requestAnimationFrame(() => {
-        refit();
-        untrack(focus);
-      });
+    const name = app.fontFamily;
+    loadFont(name).then(() => {
+      if (!alive || name !== app.fontFamily) return;
+      term.options.fontFamily = family(name);
+      refit();
+    });
   });
+  $effect(() => void (term.options.theme = app.palette));
+  $effect(() => {
+    if (fontReady) sharpen(visible);
+    refit(); // the two renderers round the cell size differently
+  });
+  $effect(() => {
+    if (visible) requestAnimationFrame(refit);
+  });
+  $effect(() => {
+    if (active) requestAnimationFrame(focus);
+  });
+  const docked = (node: HTMLElement) => {
+    dock!.append(node);
+    return () => node.remove();
+  };
 
-  const extra: [string, string][] = [
-    ["Esc", "Escape"], ["Tab", "Tab"], ["←", "ArrowLeft"], ["↓", "ArrowDown"], ["↑", "ArrowUp"], ["→", "ArrowRight"],
+  const arrows: [string, string][] = [["←", "ArrowLeft"], ["↓", "ArrowDown"], ["↑", "ArrowUp"], ["→", "ArrowRight"]];
+  // Behind a swipe on a narrow screen.
+  const more: [string, string][] = [
     ["|", "|"], ["/", "/"], ["-", "-"], ["~", "~"], ["Home", "Home"], ["End", "End"], ["PgUp", "PageUp"], ["PgDn", "PageDown"],
   ];
   // Keeps the on-screen keyboard open when a button is tapped.
   const keep = (e: Event) => e.preventDefault();
 </script>
 
+{#snippet mod(m: "ctrl" | "alt", label: string)}
+  <button class:on={mods[m]} aria-pressed={!!mods[m]} onmousedown={keep} onclick={() => (mods = { ...mods, [m]: !mods[m] })}>{label}</button>
+{/snippet}
+{#snippet key(label: string, name: string)}
+  <button aria-label={name.replace("Arrow", "")} onmousedown={keep} onclick={() => press(name)}>{label}</button>
+{/snippet}
+
+<svelte:document onvisibilitychange={() => !document.hidden && visible && fontReady && sharpen(true)} />
+
 <div class="wrap" class:hidden={!visible}>
-  <div class="screen">
+  <div class="screen" style:background={app.palette.background}>
     <div class="box" bind:this={box}></div>
     {#if touch}
-      <textarea bind:this={field} class="hidden-field" aria-label="Ввод в терминал" autocapitalize="off" autocomplete="off" spellcheck="false"
-        {oninput} {onkeydown} onblur={reset}></textarea>
+      <textarea bind:this={field} class="hidden-field" aria-label="Terminal input" autocapitalize="off" autocomplete="off" spellcheck="false"
+        {oninput} {onkeydown} onfocus={() => focused(true)} onblur={() => { reset(); focused(false); }}></textarea>
       {#if selecting}
         <div class="bubble row">
-          <button class="btn primary" onmousedown={keep} onclick={copySelection}>Копировать</button>
-          <button class="btn" onmousedown={keep} onclick={() => term.clearSelection()}>Снять</button>
+          <button class="btn primary" onmousedown={keep} onclick={copySelection}>Copy</button>
+          <button class="btn" onmousedown={keep} onclick={() => term.clearSelection()}>Deselect</button>
         </div>
       {/if}
     {/if}
     <Cover {tab} {question} {status} {error} onretry={connect} onreply={(r) => { question = null; api.reply(session, r); }} />
   </div>
-  {#if touch}
-    <div class="extra" role="toolbar" aria-label="Дополнительные клавиши">
-      {#each ["ctrl", "alt"] as const as m}
-        <button class:on={mods[m]} aria-pressed={!!mods[m]} onmousedown={keep} onclick={() => (mods = { ...mods, [m]: !mods[m] })}>{m === "ctrl" ? "Ctrl" : "Alt"}</button>
-      {/each}
-      {#each extra as [label, key]}<button onmousedown={keep} onclick={() => press(key)}>{label}</button>{/each}
-      <button aria-label="Вставить" onmousedown={keep} onclick={pasteText}><Icon name="paste" size={18} /></button>
+  {#if touch && active && dock}
+    <div class="extra" role="toolbar" aria-label="Extra keys" {@attach docked}>
+      {@render mod("ctrl", "Ctrl")}
+      {@render key("Tab", "Tab")}
+      {@render key("Esc", "Escape")}
+      {@render mod("alt", "Alt")}
+      {#each arrows as [label, name]}{@render key(label, name)}{/each}
+      {#each more as [label, name]}{@render key(label, name)}{/each}
+      <button aria-label="Paste" onmousedown={keep} onclick={pasteText}><Icon name="paste" size={18} /></button>
     </div>
   {/if}
 </div>
@@ -344,7 +403,15 @@
   .box { position: absolute; inset: 8px 4px 4px 10px; }
   .hidden-field { position: absolute; left: 0; bottom: 0; width: 1px; min-height: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; }
   .bubble { position: absolute; right: 12px; top: 12px; z-index: 4; }
-  .extra { display: flex; gap: 4px; padding: 6px; overflow-x: auto; background: var(--surface); scrollbar-width: none; flex: none; }
-  .extra button { flex: 1 0 auto; min-width: 42px; height: 40px; padding: 0 9px; border-radius: 8px; background: var(--raised); font-size: 14px; display: grid; place-items: center; }
-  .extra button.on { background: var(--accent); color: var(--on-accent); }
+  .extra { display: flex; gap: 4px; padding: 4px 6px; overflow-x: auto; background: var(--surface); scrollbar-width: none; flex: none; }
+  .extra button { flex: 1 0 auto; min-width: 42px; height: 38px; padding: 0 9px; border-radius: 8px; background: var(--raised); font-size: 14px; display: grid; place-items: center; }
+  /* The first eight always fit; the next one peeks in to show there is more. */
+  @media (max-width: 679px) {
+    .extra button:nth-child(-n + 8) { flex: 0 0 calc((100% - 46px) / 8); min-width: 0; padding: 0; }
+  }
+  .extra button.on { background: var(--fill); color: var(--on-accent); }
+  @media (max-height: 440px) {
+    .extra { padding-block: 3px; }
+    .extra button { height: 32px; }
+  }
 </style>

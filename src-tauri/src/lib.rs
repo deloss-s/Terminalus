@@ -1,21 +1,25 @@
 mod keys;
+mod settings;
 mod sftp;
 mod ssh;
+mod sync;
 mod vault;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_fs::{FsExt, OpenOptions};
 use tokio::sync::mpsc;
 
 use keys::KeyView;
+use settings::Settings;
 use ssh::{Event, Input, Out, Reply, SftpSlot, SharedVault, Ui};
 use vault::{Data, Host, KnownHost, StoredKey, Vault};
 
@@ -27,6 +31,8 @@ struct Session {
 }
 
 struct App {
+    /// Everything the app stores is in this directory.
+    dir: PathBuf,
     vault: Result<SharedVault, String>,
     sessions: Mutex<HashMap<String, Session>>,
     /// Running transfers: setting the flag stops one.
@@ -44,18 +50,18 @@ impl App {
 
     fn host(&self, id: &str) -> Result<Host, String> {
         let vault = self.vault()?.lock().unwrap();
-        vault.data.hosts.iter().find(|h| h.id == id).cloned().ok_or("Хост не найден".into())
+        vault.data.hosts.iter().find(|h| h.id == id).cloned().ok_or("Host not found".into())
     }
 
     fn key(&self, id: &str) -> Result<StoredKey, String> {
         let vault = self.vault()?.lock().unwrap();
-        vault.data.keys.iter().find(|k| k.id == id).cloned().ok_or("Ключ не найден".into())
+        vault.data.keys.iter().find(|k| k.id == id).cloned().ok_or("Key not found".into())
     }
 
     fn sftp(&self, id: &str) -> Result<Arc<russh_sftp::client::SftpSession>, String> {
         let sessions = self.sessions.lock().unwrap();
         let sftp = sessions.get(id).and_then(|s| s.sftp.lock().unwrap().clone());
-        sftp.ok_or("Нет соединения с сервером".into())
+        sftp.ok_or("Not connected to the server".into())
     }
 
     fn send(&self, id: &str, input: Input) {
@@ -84,6 +90,14 @@ struct Snapshot {
     hosts: Vec<HostView>,
     keys: Vec<KeyView>,
     known: Vec<KnownHost>,
+    sync: Option<SyncView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SyncView {
+    host_id: String,
+    last: u64,
 }
 
 #[derive(Deserialize)]
@@ -123,21 +137,68 @@ fn snapshot(app: State<App>) -> Result<Snapshot, String> {
         })
         .collect();
     let keys = vault.data.keys.iter().map(keys::view).collect::<Result<_, _>>()?;
-    Ok(Snapshot { hosts, keys, known: vault.data.known.clone() })
+    let sync = vault.data.sync.as_ref().map(|s| SyncView { host_id: s.host_id.clone(), last: s.last });
+    Ok(Snapshot { hosts, keys, known: vault.data.known.clone(), sync })
 }
+
+#[derive(Serialize)]
+struct Preferences {
+    settings: Settings,
+    folder: String,
+}
+
+#[tauri::command]
+fn load_settings(app: State<App>) -> Preferences {
+    Preferences { settings: settings::load(&app.dir), folder: app.dir.display().to_string() }
+}
+
+// On the main thread, so that quick changes are saved in order.
+#[tauri::command]
+fn save_settings(handle: AppHandle, app: State<App>, settings: Settings) -> Result<(), String> {
+    apply_theme(&handle, settings.theme);
+    // Sync writes the same file, also while it holds the vault.
+    let mut vault = app.vault().ok().map(|v| v.lock().unwrap());
+    let moved = sync::Layout::of(&settings) != sync::Layout::of(&settings::load(&app.dir));
+    settings::save(&app.dir, &settings)?;
+    match &mut vault {
+        Some(vault) if moved => vault.touch(sync::LAYOUT),
+        _ => Ok(()),
+    }
+}
+
+/// Title bar and window background. The page colours itself.
+#[cfg(desktop)]
+fn apply_theme(handle: &AppHandle, theme: settings::Theme) {
+    use tauri::{window::Color, Theme};
+    let Some(window) = handle.get_webview_window("main") else { return };
+    let _ = window.set_theme(match theme {
+        settings::Theme::Auto => None,
+        settings::Theme::Light => Some(Theme::Light),
+        settings::Theme::Dark => Some(Theme::Dark),
+    });
+    let light = match theme {
+        settings::Theme::Auto => matches!(window.theme(), Ok(Theme::Light)),
+        theme => theme == settings::Theme::Light,
+    };
+    let color = if light { Color(0xfa, 0xf8, 0xfd, 255) } else { Color(0x19, 0x1a, 0x2e, 255) };
+    let _ = window.set_background_color(Some(color));
+}
+
+#[cfg(mobile)]
+fn apply_theme(_: &AppHandle, _: settings::Theme) {}
 
 #[tauri::command(async)]
 fn save_host(app: State<App>, host: HostInput) -> Result<String, String> {
     let address = host.address.trim().to_string();
     let username = host.username.trim().to_string();
     if address.is_empty() || address.contains(char::is_whitespace) {
-        return Err("Укажите адрес сервера".into());
+        return Err("Enter the server's address".into());
     }
     if username.is_empty() {
-        return Err("Укажите имя пользователя".into());
+        return Err("Enter a username".into());
     }
     if host.port == 0 {
-        return Err("Порт должен быть от 1 до 65535".into());
+        return Err("The port must be between 1 and 65535".into());
     }
     let label = match host.label.trim() {
         "" => address.clone(),
@@ -188,7 +249,7 @@ fn forget_known(app: State<App>, address: String, port: u16) -> Result<(), Strin
 fn add_key(app: &App, name: &str, key: &russh::keys::PrivateKey) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("Укажите название ключа".into());
+        return Err("Enter a name for the key".into());
     }
     let stored = StoredKey {
         id: new_id(),
@@ -201,7 +262,7 @@ fn add_key(app: &App, name: &str, key: &russh::keys::PrivateKey) -> Result<Strin
     app.update(|d| {
         for other in &d.keys {
             if body(&keys::view(other)?.public) == body(&public) {
-                return Err(format!("Этот ключ уже сохранён как «{}»", other.name));
+                return Err(format!("This key is already saved as \"{}\"", other.name));
             }
         }
         let id = stored.id.clone();
@@ -225,10 +286,10 @@ fn import_key(app: State<App>, name: String, text: String, passphrase: String) -
 #[tauri::command(async)]
 fn update_key(app: State<App>, id: String, name: String, comment: String) -> Result<(), String> {
     if name.trim().is_empty() {
-        return Err("Укажите название ключа".into());
+        return Err("Enter a name for the key".into());
     }
     app.update(|d| {
-        let stored = d.keys.iter_mut().find(|k| k.id == id).ok_or("Ключ не найден")?;
+        let stored = d.keys.iter_mut().find(|k| k.id == id).ok_or("Key not found")?;
         let mut key = keys::load(stored)?;
         key.set_comment(keys::clean(&comment));
         stored.private = keys::export(&key, "")?;
@@ -267,23 +328,26 @@ fn export_key_file(handle: tauri::AppHandle, app: State<App>, id: String, passph
         match vault::write_private(&path, pem.as_bytes()) {
             Ok(()) => return Ok(path.display().to_string()),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(format!("Не удалось сохранить файл: {e}")),
+            Err(e) => return Err(format!("Could not save the file: {e}")),
         }
     }
-    Err("Не удалось подобрать имя файла".into())
+    Err("Could not find a free file name".into())
 }
 
 enum Job {
     Shell(u32, u32),
     InstallKey(String),
     Files,
+    /// Without a setup: with the server chosen before.
+    Sync { setup: Option<sync::Setup>, quiet: bool },
 }
 
 fn start(app: &App, host: Host, job: Job, events: Channel<Event>, data: Option<Channel<InvokeResponseBody>>) -> Result<String, String> {
     let vault = app.vault()?.clone();
     let (out, mut outgoing) = mpsc::unbounded_channel();
     let (input, incoming) = mpsc::unbounded_channel();
-    let ui = Ui::new(out);
+    let ui = if matches!(job, Job::Sync { quiet: true, .. }) { Ui::quiet(out) } else { Ui::new(out) };
+    let dir = app.dir.clone();
     tauri::async_runtime::spawn(async move {
         while let Some(message) = outgoing.recv().await {
             let _ = match (message, &data) {
@@ -301,6 +365,7 @@ fn start(app: &App, host: Host, job: Job, events: Channel<Event>, data: Option<C
             Job::Shell(cols, rows) => ssh::shell(host, vault, job_ui, incoming, (cols, rows)).await,
             Job::InstallKey(public) => ssh::install_key(host, public, vault, job_ui).await,
             Job::Files => ssh::files(host, vault, job_ui, slot).await,
+            Job::Sync { setup, quiet } => sync::run(host, dir, vault, job_ui, setup, quiet).await,
         }
     });
     let id = new_id();
@@ -329,6 +394,46 @@ fn install_key(app: State<App>, host_id: String, key_id: String, events: Channel
 #[tauri::command(async)]
 fn open_files(app: State<App>, host_id: String, events: Channel<Event>) -> Result<String, String> {
     start(&app, app.host(&host_id)?, Job::Files, events, None)
+}
+
+#[tauri::command(async)]
+fn sync_run(app: State<App>, setup: Option<sync::Setup>, quiet: bool, events: Channel<Event>) -> Result<String, String> {
+    let id = match &setup {
+        Some(setup) => setup.host_id.clone(),
+        None => app.vault()?.lock().unwrap().data.sync.as_ref().ok_or("Sync is off")?.host_id.clone(),
+    };
+    let host = app.host(&id).map_err(|_| "The sync server is no longer in your hosts. Turn sync off and choose another one.")?;
+    start(&app, host, Job::Sync { setup, quiet }, events, None)
+}
+
+/// Asks where to save, then writes everything there. False if the user backed out.
+#[tauri::command]
+async fn export_data(handle: AppHandle, app: State<'_, App>, password: String, name: String) -> Result<bool, String> {
+    use std::io::Write;
+    let bytes = sync::export(&app.dir, app.vault()?, &password).await?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    handle.dialog().file().set_file_name(&name).save_file(move |path| drop(tx.send(path)));
+    let Some(target) = rx.await.ok().flatten() else { return Ok(false) };
+    let mut file = open_local(&handle, target, true)?;
+    file.write_all(&bytes).map_err(|e| format!("Could not save the file: {e}"))?;
+    Ok(true)
+}
+
+#[tauri::command]
+async fn import_data(handle: AppHandle, app: State<'_, App>, source: String, password: String) -> Result<sync::Imported, String> {
+    use std::io::Read;
+    let Ok(source) = source.parse::<FilePath>();
+    let mut bytes = vec![];
+    open_local(&handle, source, false)?
+        .take(sync::MAX_SIZE)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("Could not read the file: {e}"))?;
+    sync::import(&app.dir, app.vault()?, &bytes, &password).await
+}
+
+#[tauri::command(async)]
+fn sync_off(app: State<App>) -> Result<(), String> {
+    app.vault()?.lock().unwrap().write(|d| Ok(d.sync = None))
 }
 
 #[tauri::command]
@@ -376,7 +481,7 @@ fn pick_files(handle: AppHandle) -> Vec<LocalFile> {
 fn open_local(handle: &AppHandle, path: FilePath, write: bool) -> Result<std::fs::File, String> {
     let mut options = OpenOptions::new();
     options.read(!write).write(write).create(write).truncate(write);
-    handle.fs().open(path, options).map_err(|e| format!("Не удалось открыть файл на устройстве: {e}"))
+    handle.fs().open(path, options).map_err(|e| format!("Could not open the file on this device: {e}"))
 }
 
 /// Registers a transfer for as long as it runs.
@@ -416,7 +521,7 @@ async fn sftp_upload(
     let file = open_local(&handle, source, false)?;
     let meta = file.metadata().map_err(|e| e.to_string())?;
     if meta.is_dir() {
-        return Err("Папки загружать пока нельзя, выберите файлы".into());
+        return Err("Folders cannot be uploaded yet, choose files".into());
     }
     // A content URI may be a pipe, which has no length.
     let total = meta.is_file().then(|| meta.len());
@@ -491,26 +596,34 @@ fn session_close(app: State<App>, id: String) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = {
+        use tauri_plugin_window_state::{Builder, StateFlags};
+        let flags = StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED;
+        builder.plugin(Builder::new().with_state_flags(flags).with_filename("window.json").build())
+    };
+    builder
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .setup(|app| {
-            let vault = app
-                .path()
-                .app_data_dir()
-                .map_err(|e| e.to_string())
-                .and_then(|dir| Vault::open(&dir))
-                .map(|v| Arc::new(Mutex::new(v)));
-            app.manage(App { vault, sessions: Default::default(), transfers: Default::default() });
+            let dir = app.path().app_data_dir()?;
+            apply_theme(app.handle(), settings::load(&dir).theme);
+            let vault = Vault::open(&dir).map(|mut v| {
+                let handle = app.handle().clone();
+                v.on_change = Some(Box::new(move || drop(handle.emit("vault-changed", ()))));
+                Arc::new(Mutex::new(v))
+            });
+            app.manage(App { dir, vault, sessions: Default::default(), transfers: Default::default() });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot, save_host, delete_host, forget_known, generate_key, import_key, update_key, delete_key,
+            load_settings, save_settings, snapshot, save_host, delete_host, forget_known, generate_key, import_key, update_key, delete_key,
             export_key, export_key_file, connect, install_key, session_write, session_resize, session_ack,
             session_reply, session_close, open_files, sftp_list, sftp_mkdir, sftp_rename, sftp_remove, sftp_upload,
-            sftp_download, sftp_cancel, pick_files, describe_files,
+            sftp_download, sftp_cancel, pick_files, describe_files, sync_run, sync_off, export_data, import_data,
         ])
         .run(tauri::generate_context!())
-        .expect("не удалось запустить приложение");
+        .expect("could not start the app");
 }

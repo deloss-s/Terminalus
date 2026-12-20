@@ -27,6 +27,8 @@ pub enum Event {
     HostKey { address: String, port: u16, algorithm: String, fingerprint: String, previous: Option<String> },
     Ask { title: String, note: String, fields: Vec<Field>, can_save: bool },
     Ready,
+    /// How a sync ended; `changed`: something here came from other devices.
+    Synced { outcome: crate::sync::Outcome, changed: bool },
     Closed { error: Option<String>, exit_code: Option<u32> },
 }
 
@@ -61,28 +63,41 @@ pub enum Input {
 pub struct Ui {
     out: mpsc::UnboundedSender<Out>,
     pending: Arc<Mutex<Option<oneshot::Sender<Reply>>>>,
+    /// Nobody is there to answer: questions fail with an explanation.
+    quiet: bool,
 }
 
 impl Ui {
     pub fn new(out: mpsc::UnboundedSender<Out>) -> Self {
-        Self { out, pending: Default::default() }
+        Self { out, pending: Default::default(), quiet: false }
+    }
+
+    pub fn quiet(out: mpsc::UnboundedSender<Out>) -> Self {
+        Self { quiet: true, ..Self::new(out) }
     }
 
     pub fn emit(&self, event: Event) {
         let _ = self.out.send(Out::Event(event));
     }
 
-    fn status(&self, text: impl Into<String>) {
+    pub fn status(&self, text: impl Into<String>) {
         self.emit(Event::Status { text: text.into() });
     }
 
     async fn ask(&self, event: Event) -> Result<Reply, String> {
+        if self.quiet {
+            return Err(match event {
+                Event::HostKey { .. } => "The server's key is new or has changed. Press Sync now to check it.",
+                _ => "The server asks for a password. Save it in the host's settings to sync automatically.",
+            }
+            .into());
+        }
         let (tx, rx) = oneshot::channel();
         *self.pending.lock().unwrap() = Some(tx);
         self.emit(event);
         match rx.await {
             Ok(reply) if reply.accept => Ok(reply),
-            _ => Err("Подключение отменено".into()),
+            _ => Err("Connection cancelled".into()),
         }
     }
 
@@ -93,7 +108,7 @@ impl Ui {
     }
 }
 
-struct Client {
+pub struct Client {
     ui: Ui,
     vault: SharedVault,
     address: String,
@@ -176,24 +191,24 @@ fn same_family(known: &str, algorithm: &Algorithm) -> bool {
     }
 }
 
-async fn open(host: &Host, vault: &SharedVault, ui: &Ui) -> Result<Handle<Client>, String> {
+pub async fn open(host: &Host, vault: &SharedVault, ui: &Ui) -> Result<Handle<Client>, String> {
     let key = match &host.key_id {
         Some(id) => {
             let vault = vault.lock().unwrap();
             let stored = vault.data.keys.iter().find(|k| &k.id == id);
-            Some(crate::keys::load(stored.ok_or("Ключ этого хоста удалён. Выберите другой в настройках хоста.")?)?)
+            Some(crate::keys::load(stored.ok_or("This host's key was deleted. Choose another one in the host's settings.")?)?)
         }
         None => None,
     };
-    ui.status(format!("Подключение к {}:{}", host.address, host.port));
+    ui.status(format!("Connecting to {}:{}", host.address, host.port));
     let tcp = tokio::net::TcpStream::connect((host.address.as_str(), host.port));
     let tcp = tokio::time::timeout(CONNECT_TIMEOUT, tcp)
         .await
-        .map_err(|_| format!("{}:{} не отвечает", host.address, host.port))?
+        .map_err(|_| format!("{}:{} is not responding", host.address, host.port))?
         .map_err(|e| connect_error(host, e))?;
     let _ = tcp.set_nodelay(true);
 
-    ui.status("Проверка сервера");
+    ui.status("Verifying the server");
     let refusal = Arc::new(Mutex::new(None));
     let client = Client {
         ui: ui.clone(),
@@ -207,10 +222,10 @@ async fn open(host: &Host, vault: &SharedVault, ui: &Ui) -> Result<Handle<Client
         Ok(handle) => handle,
         Err(e) => {
             let reason = refusal.lock().unwrap().take();
-            return Err(reason.unwrap_or_else(|| format!("Ошибка SSH: {e}")));
+            return Err(reason.unwrap_or_else(|| format!("SSH error: {e}")));
         }
     };
-    ui.status(format!("Вход как {}", host.username));
+    ui.status(format!("Signing in as {}", host.username));
     authenticate(&mut handle, host, key, vault, ui).await?;
     Ok(handle)
 }
@@ -219,10 +234,10 @@ fn connect_error(host: &Host, e: std::io::Error) -> String {
     use std::io::ErrorKind::*;
     let at = format!("{}:{}", host.address, host.port);
     match e.kind() {
-        ConnectionRefused => format!("{at} отклонил подключение. Проверьте порт и запущен ли SSH-сервер."),
-        HostUnreachable | NetworkUnreachable => format!("{at} недоступен из этой сети"),
-        _ if e.to_string().contains("lookup") => format!("Адрес {} не найден", host.address),
-        _ => format!("Не удалось подключиться к {at}: {e}"),
+        ConnectionRefused => format!("{at} refused the connection. Check the port and that the SSH server is running."),
+        HostUnreachable | NetworkUnreachable => format!("{at} is unreachable from this network"),
+        _ if e.to_string().contains("lookup") => format!("Address {} not found", host.address),
+        _ => format!("Could not connect to {at}: {e}"),
     }
 }
 
@@ -239,7 +254,7 @@ async fn authenticate(
     ui: &Ui,
 ) -> Result<(), String> {
     let user = host.username.as_str();
-    let fail = |e: russh::Error| format!("Ошибка входа: {e}");
+    let fail = |e: russh::Error| format!("Sign-in error: {e}");
     let step = |r: client::AuthResult| match r {
         client::AuthResult::Success => Step::Done,
         client::AuthResult::Failure { remaining_methods, partial_success } => {
@@ -277,17 +292,17 @@ async fn authenticate(
             state = step(ssh.authenticate_password(user, password).await.map_err(fail)?);
         } else if has(MethodKind::Password) && prompts < MAX_PROMPTS {
             let note = match (prompts, key_refused, host.password.is_some()) {
-                (1.., _, _) => "Пароль не подошёл, попробуйте ещё раз",
-                (_, true, _) => "Сервер не принял ключ",
-                (_, _, true) => "Сохранённый пароль не подошёл",
+                (1.., _, _) => "Wrong password, try again",
+                (_, true, _) => "The server did not accept the key",
+                (_, _, true) => "The saved password did not work",
                 _ => "",
             };
             prompts += 1;
             let reply = ui
                 .ask(Event::Ask {
-                    title: format!("Пароль для {user}@{}", host.address),
+                    title: format!("Password for {user}@{}", host.address),
                     note: note.into(),
-                    fields: vec![Field { label: "Пароль".into(), secret: true }],
+                    fields: vec![Field { label: "Password".into(), secret: true }],
                     can_save: true,
                 })
                 .await?;
@@ -322,7 +337,7 @@ async fn authenticate(
                                 .iter()
                                 .map(|p| Field { label: p.prompt.trim().trim_end_matches(':').into(), secret: !p.echo })
                                 .collect();
-                            let title = if name.is_empty() { format!("Вход на {}", host.address) } else { name };
+                            let title = if name.is_empty() { format!("Sign in to {}", host.address) } else { name };
                             let event = Event::Ask { title, note: instructions, fields, can_save: false };
                             let mut values = ui.ask(event).await?.values;
                             values.resize(asked.len(), String::new());
@@ -334,9 +349,9 @@ async fn authenticate(
             };
         } else {
             return Err(match (key_refused, prompts) {
-                (true, 0) => "Сервер не принял ключ, а вход по паролю отключён. Установите публичный ключ на сервер.",
-                (_, 0) if has(MethodKind::PublicKey) => "Сервер пускает только по ключу. Выберите ключ в настройках хоста.",
-                _ => "Сервер отклонил вход. Проверьте имя пользователя, пароль и ключ.",
+                (true, 0) => "The server did not accept the key, and password sign-in is off. Install the public key on the server.",
+                (_, 0) if has(MethodKind::PublicKey) => "The server only accepts keys. Choose a key in the host's settings.",
+                _ => "The server refused the sign-in. Check the username, password and key.",
             }
             .into());
         }
@@ -358,7 +373,7 @@ pub async fn shell(
 ) {
     let result = async {
         let ssh = open(&host, &vault, &ui).await?;
-        let fail = |e: russh::Error| format!("Не удалось открыть терминал: {e}");
+        let fail = |e: russh::Error| format!("Could not open the terminal: {e}");
         // The window may have been resized while we were connecting.
         let mut early = vec![];
         while let Ok(message) = input.try_recv() {
@@ -406,7 +421,7 @@ pub async fn shell(
             }
         }
         let _ = ssh.disconnect(russh::Disconnect::ByApplication, "", "").await;
-        if clean { Ok(exit_code) } else { Err("Соединение прервано".to_string()) }
+        if clean { Ok(exit_code) } else { Err("Connection lost".to_string()) }
     }
     .await;
     ui.emit(match result {
@@ -415,24 +430,28 @@ pub async fn shell(
     });
 }
 
+pub async fn sftp(ssh: &Handle<Client>) -> Result<russh_sftp::client::SftpSession, String> {
+    let fail = |e: russh::Error| format!("Could not open SFTP: {e}");
+    let channel = ssh.channel_open_session().await.map_err(fail)?;
+    channel.request_subsystem(true, "sftp").await.map_err(fail)?;
+    let config = russh_sftp::client::Config { request_timeout_secs: 30, ..Default::default() };
+    russh_sftp::client::SftpSession::new_with_config(channel.into_stream(), config)
+        .await
+        .map_err(|_| "The server does not support SFTP".into())
+}
+
 /// Opens SFTP, puts it in `slot` and keeps the connection until it drops.
 pub async fn files(host: Host, vault: SharedVault, ui: Ui, slot: SftpSlot) {
     let result: Result<(), String> = async {
         let ssh = open(&host, &vault, &ui).await?;
-        ui.status("Открытие файлов");
-        let fail = |e: russh::Error| format!("Не удалось открыть SFTP: {e}");
-        let channel = ssh.channel_open_session().await.map_err(fail)?;
-        channel.request_subsystem(true, "sftp").await.map_err(fail)?;
-        let config = russh_sftp::client::Config { request_timeout_secs: 30, ..Default::default() };
-        let sftp = russh_sftp::client::SftpSession::new_with_config(channel.into_stream(), config)
-            .await
-            .map_err(|_| "Сервер не поддерживает SFTP")?;
+        ui.status("Opening files");
+        let sftp = sftp(&ssh).await?;
         *slot.lock().unwrap() = Some(Arc::new(sftp));
         ui.emit(Event::Ready);
         while !ssh.is_closed() {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
-        Err("Соединение прервано".into())
+        Err("Connection lost".into())
     }
     .await;
     slot.lock().unwrap().take();
@@ -443,8 +462,8 @@ pub async fn files(host: Host, vault: SharedVault, ui: Ui, slot: SftpSlot) {
 pub async fn install_key(host: Host, public: String, vault: SharedVault, ui: Ui) {
     let result = async {
         let ssh = open(&host, &vault, &ui).await?;
-        ui.status("Установка ключа");
-        let fail = |e: russh::Error| format!("Не удалось установить ключ: {e}");
+        ui.status("Installing the key");
+        let fail = |e: russh::Error| format!("Could not install the key: {e}");
         let mut channel = ssh.channel_open_session().await.map_err(fail)?;
         // The script goes to stdin, so the user's login shell never parses it.
         channel.exec(true, "sh").await.map_err(fail)?;
@@ -461,7 +480,7 @@ pub async fn install_key(host: Host, public: String, vault: SharedVault, ui: Ui)
         let _ = ssh.disconnect(russh::Disconnect::ByApplication, "", "").await;
         match code {
             Some(0) => Ok(()),
-            _ => Err(format!("Сервер не принял ключ: {}", String::from_utf8_lossy(&stderr).trim())),
+            _ => Err(format!("The server did not accept the key: {}", String::from_utf8_lossy(&stderr).trim())),
         }
     }
     .await;
@@ -480,4 +499,4 @@ fn install_script(public: &str) -> String {
 
 #[cfg(test)]
 #[path = "ssh_tests.rs"]
-mod tests;
+pub mod tests;

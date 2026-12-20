@@ -20,7 +20,7 @@ class SessionService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val count = intent?.getIntExtra(COUNT, 1) ?: 1
     getSystemService(NotificationManager::class.java).createNotificationChannel(
-      NotificationChannel(CHANNEL, "Открытые сессии", NotificationManager.IMPORTANCE_LOW)
+      NotificationChannel(CHANNEL, "Open sessions", NotificationManager.IMPORTANCE_LOW)
     )
     val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
     ServiceCompat.startForeground(this, 1, notification(count), type)
@@ -36,7 +36,7 @@ class SessionService : Service() {
     )
     return NotificationCompat.Builder(this, CHANNEL)
       .setSmallIcon(R.drawable.ic_session)
-      .setContentTitle("SSH-сессии: $count")
+      .setContentTitle("SSH sessions: $count")
       .setContentIntent(open)
       .setOngoing(true)
       .build()
