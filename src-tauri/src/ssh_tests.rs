@@ -57,7 +57,7 @@ impl Harness {
     }
 }
 
-fn vault(dir: &std::path::Path, hosts: Vec<Host>, keys: Vec<StoredKey>) -> SharedVault {
+pub fn vault(dir: &std::path::Path, hosts: Vec<Host>, keys: Vec<StoredKey>) -> SharedVault {
     let mut v = Vault::open(dir).unwrap();
     v.update(|d| {
         d.hosts = hosts;
@@ -68,7 +68,7 @@ fn vault(dir: &std::path::Path, hosts: Vec<Host>, keys: Vec<StoredKey>) -> Share
     Arc::new(Mutex::new(v))
 }
 
-fn host(port: u16, user: &str, password: Option<&str>, key: bool) -> Host {
+pub fn host(port: u16, user: &str, password: Option<&str>, key: bool) -> Host {
     Host {
         id: "h".into(),
         label: "t".into(),
@@ -81,7 +81,7 @@ fn host(port: u16, user: &str, password: Option<&str>, key: bool) -> Host {
     }
 }
 
-fn stored(key: &PrivateKey) -> StoredKey {
+pub fn stored(key: &PrivateKey) -> StoredKey {
     StoredKey { id: "k".into(), name: "k".into(), private: keys::export(key, "").unwrap(), created: 0 }
 }
 
@@ -89,7 +89,7 @@ fn free_port() -> u16 {
     std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
-struct Sshd(Child, u16);
+pub struct Sshd(Child, pub u16);
 
 impl Drop for Sshd {
     fn drop(&mut self) {
@@ -99,14 +99,15 @@ impl Drop for Sshd {
 }
 
 /// The system's OpenSSH server, run unprivileged: keys only, plain sh.
-fn sshd(dir: &std::path::Path, host_kinds: &[&str], client: &PrivateKey) -> Sshd {
+pub fn sshd(dir: &std::path::Path, host_kinds: &[&str], client: &PrivateKey) -> Sshd {
     let port = free_port();
     let path = |name: &str| dir.join(name).display().to_string();
     let mut conf = format!(
         "ListenAddress 127.0.0.1:{port}\nAuthorizedKeysFile \"{}\"\nStrictModes no\nUsePAM no\nPidFile none\n\
          PasswordAuthentication no\nKbdInteractiveAuthentication no\nSubsystem sftp internal-sftp\n\
-         ForceCommand [ \"$SSH_ORIGINAL_COMMAND\" = internal-sftp ] && exec /usr/libexec/sftp-server; exec /bin/sh\n",
-        path("authorized")
+         ForceCommand [ \"$SSH_ORIGINAL_COMMAND\" = internal-sftp ] && cd \"{}\" && exec /usr/libexec/sftp-server; exec /bin/sh\n",
+        path("authorized"),
+        dir.display()
     );
     for kind in host_kinds {
         let file = format!("host_{kind}");
@@ -172,7 +173,7 @@ async fn host_key_is_remembered_and_changes_are_caught() {
     assert!(matches!(h.next().await, Event::HostKey { .. }));
     h.answer(false, &[], false);
     let Event::Closed { error: Some(e), .. } = h.next().await else { panic!() };
-    assert_eq!(e, "Подключение отменено");
+    assert_eq!(e, "Connection cancelled");
     assert!(v.lock().unwrap().data.known.is_empty());
 
     // Trusting only the RSA key must not raise an alarm about Ed25519.
@@ -298,7 +299,7 @@ async fn saved_password() {
 async fn wrong_saved_password_asks_then_saves_the_right_one() {
     let mut h = login("pw", Some("old")).await;
     let Event::Ask { note, .. } = h.next().await else { panic!() };
-    assert!(note.contains("Сохранённый"));
+    assert!(note.contains("saved password"));
     h.answer(true, &["bad"], true);
     assert!(matches!(h.next().await, Event::Ask { .. }));
     assert_eq!(h.vault.lock().unwrap().data.hosts[0].password.as_deref(), Some("old"));
@@ -323,15 +324,15 @@ async fn gives_up_with_a_reason() {
         assert!(matches!(h.next().await, Event::Ask { .. }));
         h.answer(true, &["bad"], false);
     }
-    assert!(matches!(h.next().await, Event::Closed { error: Some(e), .. } if e.contains("отклонил")));
+    assert!(matches!(h.next().await, Event::Closed { error: Some(e), .. } if e.contains("refused the sign-in")));
 
     let mut h = login("keyonly", Some("good")).await;
-    assert!(matches!(h.next().await, Event::Closed { error: Some(e), .. } if e.contains("только по ключу")));
+    assert!(matches!(h.next().await, Event::Closed { error: Some(e), .. } if e.contains("only accepts keys")));
 
     let dir = tempfile::tempdir().unwrap();
     let v = vault(dir.path(), vec![], vec![]);
     let mut h = Harness::start(host(free_port(), "pw", None, false), v);
-    assert!(matches!(h.next().await, Event::Closed { error: Some(e), .. } if e.contains("отклонил подключение")));
+    assert!(matches!(h.next().await, Event::Closed { error: Some(e), .. } if e.contains("refused the connection")));
 }
 
 #[test]
@@ -429,6 +430,6 @@ async fn files_over_sftp() {
         assert!(root.join(name).symlink_metadata().is_err(), "{name}");
     }
     assert!(root.join("precious/keep").exists());
-    assert!(sftp::list(&sftp, "/no/such").await.unwrap_err().contains("не найдены"));
+    assert!(sftp::list(&sftp, "/no/such").await.unwrap_err().contains("not found"));
     assert!(sftp::check_name("../x").is_err() && sftp::check_name("..").is_err());
 }

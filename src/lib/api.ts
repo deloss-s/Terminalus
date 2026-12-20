@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { explainBlocked, localNetwork } from "./network.ts";
 
 export type Host = {
   id: string;
@@ -28,6 +29,10 @@ export type Key = {
 
 export type Known = { address: string; port: number; algorithm: string; fingerprint: string };
 
+/** The server this device syncs through; `last` is in milliseconds. */
+export type SyncInfo = { hostId: string; last: number };
+export type SyncSetup = { hostId: string; password: string; mode: "join" | "create" | "replace" };
+
 export type HostKeyEvent = {
   type: "hostKey";
   address: string;
@@ -50,6 +55,8 @@ export type SessionEvent =
   | { type: "ready" }
   | { type: "closed"; error: string | null; exitCode: number | null };
 
+export type SyncEvent = SessionEvent | { type: "synced"; outcome: "done" | "missing" | "wrongPassword"; changed: boolean };
+
 export type Entry = {
   name: string;
   dir: boolean;
@@ -62,6 +69,25 @@ export type Entry = {
 export type LocalFile = { source: string; name: string };
 export type Progress = { done: number; total: number | null };
 
+export type Theme = "auto" | "light" | "dark";
+export type Settings = {
+  theme: Theme;
+  /** The app's scheme when it is light and when it is dark; ids from palette.ts. */
+  lightTheme: string;
+  darkTheme: string;
+  /** Null and empty strings mean the default. */
+  fontSize: number | null;
+  terminalTheme: string;
+  font: string;
+  /** Folded host groups; "" is the hosts without a group. */
+  collapsed: string[];
+  /** The order the user dragged groups and hosts (ids) into, see order.ts. */
+  groups: string[];
+  order: string[];
+  hostRows: boolean;
+  showHidden: boolean;
+};
+
 export type Reply = { accept: boolean; values?: string[]; save?: boolean };
 
 const channel = <T>(handler: (value: T) => void) => {
@@ -70,8 +96,16 @@ const channel = <T>(handler: (value: T) => void) => {
   return c;
 };
 
+/** Starts a command that connects to a server. `quiet`: asks for no permission. */
+const dial = async (command: string, args: Record<string, unknown>, onEvent: (e: SessionEvent) => void, quiet = false) => {
+  if (!quiet) await localNetwork();
+  return invoke<string>(command, { ...args, events: channel<SessionEvent>((e) => onEvent(explainBlocked(e))) });
+};
+
 export const api = {
-  snapshot: () => invoke<{ hosts: Host[]; keys: Key[]; known: Known[] }>("snapshot"),
+  loadSettings: () => invoke<{ settings: Settings; folder: string }>("load_settings"),
+  saveSettings: (settings: Settings) => invoke("save_settings", { settings }),
+  snapshot: () => invoke<{ hosts: Host[]; keys: Key[]; known: Known[]; sync: SyncInfo | null }>("snapshot"),
   saveHost: (host: HostInput) => invoke<string>("save_host", { host }),
   deleteHost: (id: string) => invoke("delete_host", { id }),
   forgetKnown: (address: string, port: number) => invoke("forget_known", { address, port }),
@@ -90,17 +124,21 @@ export const api = {
     onEvent: (e: SessionEvent) => void,
     onData: (d: Uint8Array) => void,
   ) =>
-    invoke<string>("connect", {
-      hostId,
-      cols,
-      rows,
-      events: channel(onEvent),
-      data: channel<ArrayBuffer | number[]>((d) => onData(new Uint8Array(d))),
-    }),
+    dial(
+      "connect",
+      { hostId, cols, rows, data: channel<ArrayBuffer | number[]>((d) => onData(new Uint8Array(d))) },
+      onEvent,
+    ),
   installKey: (hostId: string, keyId: string, onEvent: (e: SessionEvent) => void) =>
-    invoke<string>("install_key", { hostId, keyId, events: channel(onEvent) }),
+    dial("install_key", { hostId, keyId }, onEvent),
   openFiles: (hostId: string, onEvent: (e: SessionEvent) => void) =>
-    invoke<string>("open_files", { hostId, events: channel(onEvent) }),
+    dial("open_files", { hostId }, onEvent),
+  sync: (quiet: boolean, setup: SyncSetup | null, onEvent: (e: SyncEvent) => void) =>
+    dial("sync_run", { quiet, setup }, onEvent, quiet),
+  syncOff: () => invoke("sync_off"),
+  /** Resolves to false when the user closed the save dialog. */
+  exportData: (password: string, name: string) => invoke<boolean>("export_data", { password, name }),
+  importData: (source: string, password: string) => invoke<{ hosts: number; keys: number }>("import_data", { source, password }),
   list: (id: string, path: string) => invoke<{ path: string; entries: Entry[] }>("sftp_list", { id, path }),
   mkdir: (id: string, dir: string, name: string) => invoke("sftp_mkdir", { id, dir, name }),
   rename: (id: string, dir: string, from: string, to: string) => invoke("sftp_rename", { id, dir, from, to }),

@@ -30,43 +30,43 @@ pub fn generate(kind: &str, comment: &str) -> Result<PrivateKey, String> {
             let bits = kind[4..].parse().unwrap();
             RsaKeypair::random(&mut rng, bits).and_then(|pair| PrivateKey::new(pair.into(), ""))
         }
-        _ => return Err(format!("Неизвестный тип ключа: {kind}")),
+        _ => return Err(format!("Unknown key type: {kind}")),
     }
-    .map_err(|e| format!("Не удалось создать ключ: {e}"))?;
+    .map_err(|e| format!("Could not generate the key: {e}"))?;
     key.set_comment(clean(comment));
     Ok(key)
 }
 
 /// Some EC keys in PEM files are beyond our parser: old-style encryption, and
 /// curves written out in full instead of by name (Apple's ssh-keygen does that).
-const CONVERT: &str = "Старый PEM-файл можно преобразовать командой ssh-keygen -p -f <файл>.";
+const CONVERT: &str = "An old PEM file can be converted with: ssh-keygen -p -f <file>";
 
 /// Reads a private key in OpenSSH, PEM (PKCS#1, PKCS#8, SEC1) or PuTTY format.
 pub fn parse(text: &str, passphrase: Option<&str>) -> Result<PrivateKey, String> {
     let text = text.trim().replace("\r\n", "\n");
     let passphrase = passphrase.filter(|p| !p.is_empty());
     if text.starts_with("ssh-") || text.starts_with("ecdsa-") {
-        return Err("Это публичный ключ. Нужен приватный: он начинается с «-----BEGIN».".into());
+        return Err("This is a public key. The private one is needed: it starts with \"-----BEGIN\".".into());
     }
     let encrypted = text.contains("ENCRYPTED")
         || text.contains("Encryption: aes")
         || PrivateKey::from_openssh(&text).is_ok_and(|k| k.is_encrypted());
     if text.contains("BEGIN EC PRIVATE KEY") && text.contains("DEK-Info") {
-        return Err(format!("Этот старый формат не поддерживается. {CONVERT}"));
+        return Err(format!("This old format is not supported. {CONVERT}"));
     }
     match decode_secret_key(&text, passphrase) {
         Ok(key) if !key.is_encrypted() => Ok(key),
         _ if encrypted && passphrase.is_none() => {
-            Err("Ключ защищён паролем. Введите пароль ключа.".into())
+            Err("The key is protected. Enter its passphrase.".into())
         }
-        _ if encrypted => Err(format!("Не удалось расшифровать ключ. Проверьте пароль. {CONVERT}")),
-        _ => Err(format!("Не удалось прочитать ключ. Нужен формат OpenSSH, PEM или PuTTY (.ppk). {CONVERT}")),
+        _ if encrypted => Err(format!("Could not decrypt the key. Check the passphrase. {CONVERT}")),
+        _ => Err(format!("Could not read the key. Use OpenSSH, PEM or PuTTY (.ppk) format. {CONVERT}")),
     }
 }
 
 /// OpenSSH PEM, encrypted if a passphrase is given.
 pub fn export(key: &PrivateKey, passphrase: &str) -> Result<String, String> {
-    let fail = |e| format!("Не удалось экспортировать ключ: {e}");
+    let fail = |e| format!("Could not export the key: {e}");
     let pem = if passphrase.is_empty() {
         key.to_openssh(LineEnding::LF)
     } else {
@@ -77,7 +77,7 @@ pub fn export(key: &PrivateKey, passphrase: &str) -> Result<String, String> {
 }
 
 pub fn load(stored: &StoredKey) -> Result<PrivateKey, String> {
-    parse(&stored.private, None).map_err(|e| format!("Ключ «{}»: {e}", stored.name))
+    parse(&stored.private, None).map_err(|e| format!("Key \"{}\": {e}", stored.name))
 }
 
 pub fn public_line(key: &PrivateKey) -> Result<String, String> {
@@ -173,8 +173,8 @@ mod tests {
                 let base = |s: &str| s.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
                 assert_eq!(base(&public), base(&ours), "{label}");
                 if !pass.is_empty() {
-                    assert!(parse(&text, None).unwrap_err().contains("Введите пароль"), "{label}");
-                    assert!(parse(&text, Some("wrong")).unwrap_err().contains("Проверьте пароль"), "{label}");
+                    assert!(parse(&text, None).unwrap_err().contains("Enter its passphrase"), "{label}");
+                    assert!(parse(&text, Some("wrong")).unwrap_err().contains("Check the passphrase"), "{label}");
                 }
             }
         }
@@ -182,7 +182,7 @@ mod tests {
 
     #[test]
     fn rejects_public_key_and_garbage() {
-        assert!(parse("ssh-ed25519 AAAA me", None).unwrap_err().contains("публичный"));
+        assert!(parse("ssh-ed25519 AAAA me", None).unwrap_err().contains("public key"));
         assert!(parse("hello", None).is_err());
         assert_eq!(clean("a\nb "), "ab");
     }

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Terminalus",
-  "version": "0.2.0",
+  "version": "0.9.0",
   "identifier": "net.delosss.terminalus",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -17,7 +17,10 @@
         "height": 720,
         "minWidth": 360,
         "minHeight": 480,
-        "backgroundColor": "#14181b"
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 14, "y": 19 },
+        "backgroundColor": "#191a2e"
       }
     ],
     "security": {

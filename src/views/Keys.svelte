@@ -3,6 +3,7 @@
   import KeyForm from "./KeyForm.svelte";
   import KeyDetails from "./KeyDetails.svelte";
   import { app } from "../lib/state.svelte.ts";
+  import { hostCount } from "../lib/format.ts";
 
   let { panel = $bindable() }: { panel: string | null } = $props();
   const selected = $derived(app.keys.find((k) => k.id === panel));
@@ -12,9 +13,9 @@
 <div class="page" class:split={panel}>
   <div class="main">
     <header>
-      <h1>Ключи</h1>
-      <button class="btn" onclick={() => (panel = "import")}>Импортировать</button>
-      <button class="btn primary" onclick={() => (panel = "generate")}><Icon name="plus" />Создать</button>
+      <h1>Keys</h1>
+      <button class="btn" onclick={() => (panel = "import")}>Import</button>
+      <button class="btn primary" onclick={() => (panel = "generate")}><Icon name="plus" />Generate</button>
     </header>
     {#if app.keys.length}
       <ul class="cards">
@@ -24,7 +25,7 @@
               <span class="tile"><Icon name="keys" /></span>
               <span class="card-text">
                 <strong class="ellipsis">{key.name}</strong>
-                <span class="sub ellipsis">{key.kind}{uses(key.id) ? `, хостов: ${uses(key.id)}` : ""}</span>
+                <span class="sub ellipsis">{key.kind}{uses(key.id) ? `, ${hostCount(uses(key.id))}` : ""}</span>
               </span>
             </button>
           </li>
@@ -32,11 +33,11 @@
       </ul>
     {:else if app.loaded}
       <div class="empty">
-        <h2>Ключей пока нет</h2>
-        <p class="muted">Создайте новую пару или добавьте существующий приватный ключ: вставьте текст или выберите файл.</p>
+        <h2>No keys yet</h2>
+        <p class="muted">Generate a new pair or add an existing private key: paste its text or choose a file.</p>
         <div class="row">
-          <button class="btn" onclick={() => (panel = "generate")}>Создать ключ</button>
-          <button class="btn" onclick={() => (panel = "import")}>Импортировать</button>
+          <button class="btn" onclick={() => (panel = "generate")}>Generate key</button>
+          <button class="btn" onclick={() => (panel = "import")}>Import</button>
         </div>
       </div>
     {/if}

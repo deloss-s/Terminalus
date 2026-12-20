@@ -27,15 +27,15 @@
         </div>
         <span class="track"></span>
         <p class="muted" role="status">{status}…</p>
-        <button class="btn" onclick={() => app.closeTab(tab.id)}>Отмена</button>
+        <button class="btn" onclick={() => app.closeTab(tab.id)}>Cancel</button>
       </div>
     {:else}
       <div class="stack failed" role="alert">
         <h2>{tab.host.label}</h2>
         <p>{error}</p>
         <div class="row">
-          <button class="btn primary" onclick={onretry}>Подключиться снова</button>
-          <button class="btn" onclick={() => app.closeTab(tab.id)}>Закрыть</button>
+          <button class="btn primary" onclick={onretry}>Reconnect</button>
+          <button class="btn" onclick={() => app.closeTab(tab.id)}>Close</button>
         </div>
       </div>
     {/if}
@@ -43,10 +43,10 @@
 {/if}
 
 <style>
-  .cover { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 16px; background: rgb(14 17 19 / 0.88); }
+  .cover { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 16px; background: var(--scrim); }
   .failed { width: min(440px, 100%); }
   .connecting { width: min(380px, 100%); padding: 20px; border-radius: 14px; background: var(--surface); }
   .track { position: relative; overflow: hidden; height: 4px; border-radius: 2px; background: var(--line); }
-  .track::after { content: ""; position: absolute; inset: 0 60% 0 0; border-radius: 2px; background: var(--accent); animation: go 1.1s ease-in-out infinite alternate; }
+  .track::after { content: ""; position: absolute; inset: 0 60% 0 0; border-radius: 2px; background: linear-gradient(90deg, var(--fill), var(--pink)); animation: go 1.1s ease-in-out infinite alternate; }
   @keyframes go { to { transform: translateX(150%); } }
 </style>

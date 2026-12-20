@@ -1,0 +1,13 @@
+/* Nerd Fonts 3.5.1, the Mono variants: every icon fits one terminal cell. */
+@font-face { font-family: "JetBrainsMono Nerd Font"; font-weight: 400; font-display: swap; src: url("./JetBrainsMono-Regular.woff2") format("woff2"); }
+@font-face { font-family: "JetBrainsMono Nerd Font"; font-weight: 700; font-display: swap; src: url("./JetBrainsMono-Bold.woff2") format("woff2"); }
+@font-face { font-family: "FiraCode Nerd Font"; font-weight: 400; font-display: swap; src: url("./FiraCode-Regular.woff2") format("woff2"); }
+@font-face { font-family: "FiraCode Nerd Font"; font-weight: 700; font-display: swap; src: url("./FiraCode-Bold.woff2") format("woff2"); }
+@font-face { font-family: "Hack Nerd Font"; font-weight: 400; font-display: swap; src: url("./Hack-Regular.woff2") format("woff2"); }
+@font-face { font-family: "Hack Nerd Font"; font-weight: 700; font-display: swap; src: url("./Hack-Bold.woff2") format("woff2"); }
+@font-face { font-family: "MesloLGS Nerd Font"; font-weight: 400; font-display: swap; src: url("./MesloLGS-Regular.woff2") format("woff2"); }
+@font-face { font-family: "MesloLGS Nerd Font"; font-weight: 700; font-display: swap; src: url("./MesloLGS-Bold.woff2") format("woff2"); }
+@font-face { font-family: "CaskaydiaCove Nerd Font"; font-weight: 400; font-display: swap; src: url("./CaskaydiaCove-Regular.woff2") format("woff2"); }
+@font-face { font-family: "CaskaydiaCove Nerd Font"; font-weight: 700; font-display: swap; src: url("./CaskaydiaCove-Bold.woff2") format("woff2"); }
+@font-face { font-family: "SauceCodePro Nerd Font"; font-weight: 400; font-display: swap; src: url("./SauceCodePro-Regular.woff2") format("woff2"); }
+@font-face { font-family: "SauceCodePro Nerd Font"; font-weight: 700; font-display: swap; src: url("./SauceCodePro-Bold.woff2") format("woff2"); }
