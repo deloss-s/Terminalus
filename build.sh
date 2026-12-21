@@ -2,7 +2,8 @@
 # Builds the packages into release/, replacing older versions. No arguments: all three platforms.
 #   ./build.sh [macos] [windows] [android]
 #   ./build.sh publish   puts the packages of this version on the git server
-#                        as release v<version>; the commit must be pushed.
+#                        as release v<version>, the only release there; the
+#                        commit must be pushed. Older tags stay.
 set -eu
 cd "$(dirname "$0")"
 
@@ -64,6 +65,11 @@ publish() {
     [ -z "$old" ] || api DELETE "/releases/$id/assets/$old" >/dev/null
     api POST "/releases/$id/assets?name=$name" -F "attachment=@$file" >/dev/null
     echo "Uploaded $name"
+  done
+  # Only after the new one is complete: there is always one to download.
+  for old in $(api GET "/releases?limit=50" | jq -r --arg tag "$tag" '.[] | select(.tag_name != $tag) | .id'); do
+    api DELETE "/releases/$old" >/dev/null
+    echo "Removed the older release $old"
   done
   echo "https://$server/$repo/releases/tag/$tag"
 }
