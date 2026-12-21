@@ -8,7 +8,7 @@
   import Settings from "./views/Settings.svelte";
   import Files from "./views/Files.svelte";
   import Terminal from "./views/Terminal.svelte";
-  import { app, isAndroid, isMac, type View } from "./lib/state.svelte.ts";
+  import { app, isAndroid, isLocal, isMac, type View } from "./lib/state.svelte.ts";
   import { sync } from "./lib/sync.svelte.ts";
   import { TOKENS } from "./lib/theme.ts";
   import { dragging } from "./lib/drag.ts";
@@ -21,6 +21,7 @@
   let keyPanel = $state<string | null>(null);
 
   const nav = [
+    { view: "terminal", label: "Terminal" },
     { view: "hosts", label: "Hosts" },
     { view: "keys", label: "Keys" },
     { view: "settings", label: "Settings" },
@@ -145,13 +146,13 @@
         {@const split = app.splitOf(tab.id)}
         {@const on = app.view === "terminal" && app.active === tab.id}
         <div data-tab={tab.id} class={["tab", { on, paired: split, next: split && split === app.splitOf(app.tabs[i + 1]?.id), held: held?.id === tab.id }]} {@attach (node) => { if (on) node.scrollIntoView({ block: "nearest", inline: "nearest" }); }}>
-          <button class="title" onclick={() => { picking = false; app.show(tab.id); }}><span class="lamp {tab.state}"></span>{#if tab.kind === "files"}<Icon name="folder" size={14} />{/if}<span class="ellipsis">{tab.host.label}</span></button>
+          <button class="title" onclick={() => { picking = false; app.show(tab.id); }}><span class="lamp {tab.state}"></span>{#if tab.kind === "files"}<Icon name="folder" size={14} />{:else if isLocal(tab.host)}<Icon name="terminal" size={14} />{/if}<span class="ellipsis">{tab.host.label}</span></button>
           <button class="x" aria-label="Close {tab.host.label}" onclick={() => app.closeTab(tab.id)}><Icon name="close" size={12} /></button>
         </div>
       {/each}
     </div>
     <button class="bar-btn" class:on={picking} aria-label="New tab" title="New tab" aria-expanded={picking} onclick={() => (picking = !picking)}><Icon name="plus" size={18} /></button>
-    {#if current}
+    {#if current && !isLocal(current.host)}
       {@const other = current.kind === "files" ? "terminal" : "files"}
       <button class="bar-btn far" aria-label={other === "files" ? "Files" : "Terminal"} title={other === "files" ? "Files on this server" : "Terminal on this server"} onclick={() => app.connect(current.host, other)}><Icon name={other === "files" ? "folder" : "terminal"} size={17} /></button>
     {/if}
@@ -159,7 +160,7 @@
   <div class="body">
     <nav>
       {#each nav as item}
-        <button class:on={app.view === item.view} class:alert={item.view === "settings" && sync.stale} aria-current={app.view === item.view ? "page" : undefined} onclick={() => go(item.view)}>
+        <button class:on={app.view === item.view && item.view !== "terminal"} class:alert={item.view === "settings" && sync.stale} aria-current={app.view === item.view ? "page" : undefined} title={item.view === "terminal" ? "A shell on this device" : undefined} onclick={() => (item.view === "terminal" ? app.local() : go(item.view))}>
           <Icon name={item.view} size={22} /><span>{item.label}</span>
         </button>
       {/each}

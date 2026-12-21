@@ -25,6 +25,10 @@ declare global {
   }
 }
 
+/** Stands for this device in a tab: the backend starts a local shell for it. */
+export const LOCAL: Host = { id: "local", label: "Local", address: "", port: 0, username: "", group: "", keyId: null, hasPassword: false };
+export const isLocal = (host: Host) => host.id === LOCAL.id;
+
 export const isAndroid = /Android/.test(navigator.userAgent);
 export const isMac = /Macintosh/.test(navigator.userAgent);
 
@@ -169,6 +173,13 @@ class AppState {
       }
     }
     if (host) this.connect(host, kind);
+  }
+
+  /** The local terminal opened last, or a new one. */
+  local() {
+    const open = this.tabs.findLast((t) => isLocal(t.host) && t.kind === "terminal");
+    if (open) this.show(open.id);
+    else this.connect(LOCAL);
   }
 
   show(id: number) {

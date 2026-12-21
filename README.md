@@ -3,6 +3,7 @@
 An SSH client for macOS, Windows and Android from one codebase: Tauri 2, a Rust core (`russh`), and a Svelte and `xterm.js` interface.
 
 - Hosts as cards or a list in collapsible groups, arranged by dragging after pressing the arrange button, search, quick connect with `user@address`, terminals in tabs. The `+` in the tab bar opens a terminal or SFTP on any server, listed by group in the same order. Drag a tab to an edge of the window for a split screen, and back to the tab bar to undo it.
+- Terminal opens a shell on the device itself: the login shell on macOS, PowerShell on Windows, `sh` in the app's folder on Android. More of them from the `+`.
 - Sign-in with a key, a password or keyboard-interactive (2FA). The server's fingerprint is checked on first connection, and a changed key triggers a warning.
 - Files over SFTP: browse, upload (on a computer also by drag and drop) and download with progress, create folders, rename, delete.
 - Keys: generate Ed25519, ECDSA and RSA, import OpenSSH, PEM and PuTTY (as text or a file), export with a passphrase, install on a server.

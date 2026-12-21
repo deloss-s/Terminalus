@@ -80,6 +80,10 @@ impl Ui {
         let _ = self.out.send(Out::Event(event));
     }
 
+    pub fn send(&self, data: Vec<u8>) {
+        let _ = self.out.send(Out::Data(data));
+    }
+
     pub fn status(&self, text: impl Into<String>) {
         self.emit(Event::Status { text: text.into() });
     }
