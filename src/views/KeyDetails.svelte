@@ -14,6 +14,8 @@
   let comment = $state(untrack(() => commentOf(key)));
   const changed = $derived(name !== key.name || comment !== commentOf(key));
   let passphrase = $state("");
+  /** The private key, only while the user asked to see it. */
+  let shown = $state("");
   let error = $state("");
 
   let target = $state(untrack(() => app.hosts.find((h) => h.keyId === key.id)?.id ?? app.hosts[0]?.id ?? ""));
@@ -78,12 +80,30 @@
   <div class="stack">
     {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-    <div class="stack">
-      <p class="muted">{key.kind}, created {new Date(key.created * 1000).toLocaleDateString()}</p>
-      <p class="mono copyable muted">{key.fingerprint}</p>
+    <p class="muted small">{key.kind}, created {new Date(key.created * 1000).toLocaleDateString()}<br /><span class="mono copyable">{key.fingerprint}</span></p>
+
+    <section class="stack first">
+      <h2>Public key</h2>
+      <p class="muted small">Goes on servers, into ~/.ssh/authorized_keys. Safe to share.</p>
       <pre class="mono copyable">{key.public}</pre>
       <button class="btn" onclick={() => copy(key.public, "Public key copied")}><Icon name="copy" size={18} />Copy public key</button>
-    </div>
+    </section>
+
+    <section class="stack">
+      <h2>Private key</h2>
+      <p class="muted small">Stays with you: whoever has it can sign in to your servers.</p>
+      {#if shown}
+        <pre class="mono copyable">{shown}</pre>
+      {/if}
+      <label class="field">Passphrase for the copy (optional)<input type="password" bind:value={passphrase} autocomplete="new-password" oninput={() => (shown = "")} /></label>
+      <div class="row">
+        <button class="btn" onclick={() => attempt(async () => (shown = shown ? "" : await api.exportKey(key.id, passphrase)))}>{shown ? "Hide" : "Show"}</button>
+        <button class="btn" onclick={() => attempt(async () => copy(await api.exportKey(key.id, passphrase), "Private key copied"))}><Icon name="copy" size={18} />Copy private key</button>
+        {#if !isAndroid}
+          <button class="btn" onclick={() => attempt(async () => app.say(`Saved: ${await api.exportKeyFile(key.id, passphrase)}`))}>Save to Downloads</button>
+        {/if}
+      </div>
+    </section>
 
     {#if app.hosts.length}
       <section class="stack">
@@ -108,17 +128,6 @@
       <button class="btn" disabled={!changed} onclick={save}>Save</button>
     </section>
 
-    <section class="stack">
-      <h2>Export private key</h2>
-      <label class="field">Passphrase (optional)<input type="password" bind:value={passphrase} autocomplete="new-password" /></label>
-      <div class="row">
-        <button class="btn" onclick={() => attempt(async () => copy(await api.exportKey(key.id, passphrase), "Private key copied"))}>Copy</button>
-        {#if !isAndroid}
-          <button class="btn" onclick={() => attempt(async () => app.say(`Saved: ${await api.exportKeyFile(key.id, passphrase)}`))}>Save to Downloads</button>
-        {/if}
-      </div>
-    </section>
-
     <Confirm
       label="Delete key"
       confirm="The key cannot be recovered. Hosts that use it will be left without a key."
@@ -134,6 +143,7 @@
 {/if}
 
 <style>
+  section.first { border-top: 0; padding-top: 0; margin-top: 0; }
   section { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 6px; }
   pre { margin: 0; padding: 12px; border-radius: 10px; background: var(--deep); white-space: pre-wrap; max-height: 170px; overflow-y: auto; }
   .small { font-size: 13px; }

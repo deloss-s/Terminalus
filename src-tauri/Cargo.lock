@@ -4852,7 +4852,7 @@ dependencies = [
 
 [[package]]
 name = "terminalus"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "anyhow",
  "argon2 0.5.3",
