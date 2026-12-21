@@ -3,7 +3,9 @@
 #   ./build.sh [macos] [windows] [android]
 #   ./build.sh publish   puts the packages of this version on the git server
 #                        as release v<version>, the only release there; the
-#                        commit must be pushed. Older tags stay.
+#                        commit must be pushed. Older tags stay. The same
+#                        release goes to GitHub too if the remote origin-gh
+#                        points there (needs gh, signed in).
 set -eu
 cd "$(dirname "$0")"
 
@@ -72,6 +74,28 @@ publish() {
     echo "Removed the older release $old"
   done
   echo "https://$server/$repo/releases/tag/$tag"
+  github
+}
+
+# The same release on GitHub, the only one there too.
+github() {
+  gh_repo=$(git remote get-url origin-gh 2>/dev/null | sed -nE 's#^https://github\.com/##; s#\.git$##p')
+  [ -n "$gh_repo" ] || return 0
+  command -v gh >/dev/null || { echo "Install gh to publish on GitHub too" >&2; exit 1; }
+  git push -q origin-gh "$tag"
+  if gh release view "$tag" -R "$gh_repo" >/dev/null 2>&1; then
+    echo "GitHub release $tag exists, replacing its files"
+    gh release upload "$tag" $files -R "$gh_repo" --clobber
+  else
+    git log -1 --format=%B -- src-tauri/tauri.conf.json | sed '/^Co-Authored-By/d' |
+      gh release create "$tag" $files -R "$gh_repo" --verify-tag --title "$tag" --notes-file - >/dev/null
+  fi
+  echo "Uploaded the packages to GitHub"
+  for old in $(gh release list -R "$gh_repo" --limit 50 --json tagName -q ".[] | select(.tagName != \"$tag\") | .tagName"); do
+    gh release delete "$old" -R "$gh_repo" --yes
+    echo "Removed the older GitHub release $old"
+  done
+  echo "https://github.com/$gh_repo/releases/tag/$tag"
 }
 
 [ "${1-}" = publish ] && { publish; exit; }
