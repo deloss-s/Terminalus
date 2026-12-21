@@ -21,6 +21,7 @@ rustup default stable
 rustup target add x86_64-pc-windows-gnu aarch64-linux-android
 ./build.sh              # all platforms, output in release/
 ./build.sh android      # just one
+./build.sh publish      # release v<version> with the packages on the git server
 ```
 
 Xcode is not needed, Command Line Tools are enough. Android needs JDK 17, the SDK and the NDK.

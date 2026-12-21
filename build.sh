@@ -1,6 +1,8 @@
 #!/bin/sh
 # Builds the packages into release/, replacing older versions. No arguments: all three platforms.
 #   ./build.sh [macos] [windows] [android]
+#   ./build.sh publish   puts the packages of this version on the git server
+#                        as release v<version>; the commit must be pushed.
 set -eu
 cd "$(dirname "$0")"
 
@@ -24,6 +26,48 @@ release() {
   done
 }
 
+
+# The git server's API, with the login git uses for it.
+api() {
+  method=$1 path=$2
+  shift 2
+  creds=$(printf 'protocol=https\nhost=%s\n\n' "$server" | git credential fill)
+  user=$(printf '%s\n' "$creds" | sed -n 's/^username=//p')
+  pass=$(printf '%s\n' "$creds" | sed -n 's/^password=//p')
+  # On stdin, so that the password is not in the process list.
+  printf 'user = "%s:%s"\n' "$user" "$pass" |
+    curl -sS --fail-with-body -K - -X "$method" "https://$server/api/v1/repos/$repo$path" "$@"
+}
+
+publish() {
+  remote=$(git remote get-url origin)
+  server=$(printf '%s' "$remote" | sed -E 's#^https://([^/]+)/.*#\1#')
+  repo=$(printf '%s' "$remote" | sed -E 's#^https://[^/]+/##; s#\.git$##')
+  tag="v$version"
+  files=$(ls release/Terminalus_"${version}"_* 2>/dev/null) || { echo "No packages of $version in release/: build them first" >&2; exit 1; }
+  [ -z "$(git status --porcelain)" ] || { echo "Commit the changes first" >&2; exit 1; }
+  git fetch -q origin
+  [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "Push main first" >&2; exit 1; }
+
+  if id=$(api GET "/releases/tags/$tag" 2>/dev/null | jq -er .id); then
+    echo "Release $tag exists, replacing its files"
+  else
+    body=$(jq -n --arg tag "$tag" --arg sha "$(git rev-parse HEAD)" --arg notes "$(git log -1 --format=%B | sed '/^Co-Authored-By/d')" \
+      '{tag_name: $tag, target_commitish: $sha, name: $tag, body: $notes}')
+    id=$(api POST /releases -H 'Content-Type: application/json' -d "$body" | jq -er .id)
+    git fetch -q --tags origin
+  fi
+  for file in $files; do
+    name=$(basename "$file")
+    old=$(api GET "/releases/$id/assets" | jq -r --arg n "$name" '.[] | select(.name == $n) | .id')
+    [ -z "$old" ] || api DELETE "/releases/$id/assets/$old" >/dev/null
+    api POST "/releases/$id/assets?name=$name" -F "attachment=@$file" >/dev/null
+    echo "Uploaded $name"
+  done
+  echo "https://$server/$repo/releases/tag/$tag"
+}
+
+[ "${1-}" = publish ] && { publish; exit; }
 [ -d node_modules ] || npm ci
 [ $# -gt 0 ] || set -- macos windows android
 
