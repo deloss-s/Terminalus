@@ -1,4 +1,5 @@
 mod keys;
+mod local;
 mod settings;
 mod sftp;
 mod ssh;
@@ -33,6 +34,8 @@ struct Session {
 struct App {
     /// Everything the app stores is in this directory.
     dir: PathBuf,
+    /// Where a local shell starts.
+    home: Option<PathBuf>,
     vault: Result<SharedVault, String>,
     sessions: Mutex<HashMap<String, Session>>,
     /// Running transfers: setting the flag stops one.
@@ -334,8 +337,12 @@ fn export_key_file(handle: tauri::AppHandle, app: State<App>, id: String, passph
     Err("Could not find a free file name".into())
 }
 
+/// The id of this device where a host's id is expected.
+const LOCAL: &str = "local";
+
 enum Job {
     Shell(u32, u32),
+    Local(u32, u32),
     InstallKey(String),
     Files,
     /// Without a setup: with the server chosen before.
@@ -348,6 +355,7 @@ fn start(app: &App, host: Host, job: Job, events: Channel<Event>, data: Option<C
     let (input, incoming) = mpsc::unbounded_channel();
     let ui = if matches!(job, Job::Sync { quiet: true, .. }) { Ui::quiet(out) } else { Ui::new(out) };
     let dir = app.dir.clone();
+    let home = app.home.clone();
     tauri::async_runtime::spawn(async move {
         while let Some(message) = outgoing.recv().await {
             let _ = match (message, &data) {
@@ -363,6 +371,7 @@ fn start(app: &App, host: Host, job: Job, events: Channel<Event>, data: Option<C
     let task = tauri::async_runtime::spawn(async move {
         match job {
             Job::Shell(cols, rows) => ssh::shell(host, vault, job_ui, incoming, (cols, rows)).await,
+            Job::Local(cols, rows) => local::run(home, job_ui, incoming, (cols, rows)).await,
             Job::InstallKey(public) => ssh::install_key(host, public, vault, job_ui).await,
             Job::Files => ssh::files(host, vault, job_ui, slot).await,
             Job::Sync { setup, quiet } => sync::run(host, dir, vault, job_ui, setup, quiet).await,
@@ -382,6 +391,10 @@ fn connect(
     events: Channel<Event>,
     data: Channel<InvokeResponseBody>,
 ) -> Result<String, String> {
+    if host_id == LOCAL {
+        let host = Host { id: LOCAL.into(), label: String::new(), address: String::new(), port: 0, username: String::new(), group: String::new(), key_id: None, password: None };
+        return start(&app, host, Job::Local(cols, rows), events, Some(data));
+    }
     start(&app, app.host(&host_id)?, Job::Shell(cols, rows), events, Some(data))
 }
 
@@ -615,7 +628,9 @@ pub fn run() {
                 v.on_change = Some(Box::new(move || drop(handle.emit("vault-changed", ()))));
                 Arc::new(Mutex::new(v))
             });
-            app.manage(App { dir, vault, sessions: Default::default(), transfers: Default::default() });
+            // Android has no home for apps: the shell starts in the app's own folder.
+            let home = if cfg!(target_os = "android") { Some(dir.clone()) } else { app.path().home_dir().ok() };
+            app.manage(App { dir, home, vault, sessions: Default::default(), transfers: Default::default() });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

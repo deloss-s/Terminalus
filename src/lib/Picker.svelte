@@ -2,7 +2,7 @@
   // Opened by "+" in the tab bar: choose a server, then a terminal or its files.
   import Icon from "./Icon.svelte";
   import { parseTarget } from "./address.ts";
-  import { app, isAndroid, type TabKind } from "./state.svelte.ts";
+  import { app, isAndroid, LOCAL, type TabKind } from "./state.svelte.ts";
   import type { Host } from "./api.ts";
 
   let { onclose }: { onclose: () => void } = $props();
@@ -52,6 +52,15 @@
       <button type="button" class="icon-btn" aria-label="Close" onclick={onclose}><Icon name="close" size={18} /></button>
     </form>
     <ul>
+      {#if !q || "local this device".includes(q)}
+        <li>
+          <span class="card-text">
+            <strong class="ellipsis">Local</strong>
+            <span class="sub ellipsis">A shell on this device</span>
+          </span>
+          <button class="btn" aria-label="Local terminal" onclick={() => open(LOCAL, "terminal")}><Icon name="terminal" size={17} />Terminal</button>
+        </li>
+      {/if}
       {#each sections as part (part.name)}
         {#if grouped}<li class="group" style="--c: {app.groupColor(part.name)}"><span class="dot"></span><h3 class="ellipsis">{part.name || "No group"}</h3></li>{/if}
         {#each part.hosts as host (host.id)}
