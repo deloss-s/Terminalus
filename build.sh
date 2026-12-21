@@ -39,6 +39,7 @@ api() {
     curl -sS --fail-with-body -K - -X "$method" "https://$server/api/v1/repos/$repo$path" "$@"
 }
 
+# The notes are those of the commit that set the version.
 publish() {
   remote=$(git remote get-url origin)
   server=$(printf '%s' "$remote" | sed -E 's#^https://([^/]+)/.*#\1#')
@@ -52,7 +53,7 @@ publish() {
   if id=$(api GET "/releases/tags/$tag" 2>/dev/null | jq -er .id); then
     echo "Release $tag exists, replacing its files"
   else
-    body=$(jq -n --arg tag "$tag" --arg sha "$(git rev-parse HEAD)" --arg notes "$(git log -1 --format=%B | sed '/^Co-Authored-By/d')" \
+    body=$(jq -n --arg tag "$tag" --arg sha "$(git rev-parse HEAD)" --arg notes "$(git log -1 --format=%B -- src-tauri/tauri.conf.json | sed '/^Co-Authored-By/d')" \
       '{tag_name: $tag, target_commitish: $sha, name: $tag, body: $notes}')
     id=$(api POST /releases -H 'Content-Type: application/json' -d "$body" | jq -er .id)
     git fetch -q --tags origin
