@@ -175,13 +175,6 @@ class AppState {
     if (host) this.connect(host, kind);
   }
 
-  /** The local terminal opened last, or a new one. */
-  local() {
-    const open = this.tabs.findLast((t) => isLocal(t.host) && t.kind === "terminal");
-    if (open) this.show(open.id);
-    else this.connect(LOCAL);
-  }
-
   show(id: number) {
     this.active = id;
     this.view = "terminal";
