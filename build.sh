@@ -79,7 +79,7 @@ publish() {
 
 # The same release on GitHub, the only one there too.
 github() {
-  gh_repo=$(git remote get-url origin-gh 2>/dev/null | sed -nE 's#^https://github\.com/##; s#\.git$##p')
+  gh_repo=$(git remote get-url origin-gh 2>/dev/null | sed -nE 's#\.git$##; s#^https://github\.com/##p')
   [ -n "$gh_repo" ] || return 0
   command -v gh >/dev/null || { echo "Install gh to publish on GitHub too" >&2; exit 1; }
   git push -q origin-gh "$tag"
