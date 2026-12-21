@@ -1,4 +1,6 @@
-# Terminalus
+<p align="center"><img src="src-tauri/icons/128x128@2x.png" width="128" alt="Terminalus icon"></p>
+
+<h1 align="center">Terminalus</h1>
 
 An SSH client for macOS, Windows and Android from one codebase: Tauri 2, a Rust core (`russh`), and a Svelte and `xterm.js` interface.
 
