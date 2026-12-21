@@ -1,6 +1,6 @@
 [package]
 name = "terminalus"
-version = "0.10.0"
+version = "0.10.1"
 description = "SSH client for macOS, Windows and Android"
 edition = "2024"
 
