@@ -8,7 +8,7 @@
   import Settings from "./views/Settings.svelte";
   import Files from "./views/Files.svelte";
   import Terminal from "./views/Terminal.svelte";
-  import { app, isAndroid, isLocal, isMac, type View } from "./lib/state.svelte.ts";
+  import { app, isAndroid, isLocal, isMac, LOCAL, type View } from "./lib/state.svelte.ts";
   import { sync } from "./lib/sync.svelte.ts";
   import { TOKENS } from "./lib/theme.ts";
   import { dragging } from "./lib/drag.ts";
@@ -160,7 +160,7 @@
   <div class="body">
     <nav>
       {#each nav as item}
-        <button class:on={app.view === item.view && item.view !== "terminal"} class:alert={item.view === "settings" && sync.stale} aria-current={app.view === item.view ? "page" : undefined} title={item.view === "terminal" ? "A shell on this device" : undefined} onclick={() => (item.view === "terminal" ? app.local() : go(item.view))}>
+        <button class:on={app.view === item.view && item.view !== "terminal"} class:alert={item.view === "settings" && sync.stale} aria-current={app.view === item.view ? "page" : undefined} title={item.view === "terminal" ? "A shell on this device" : undefined} onclick={() => (item.view === "terminal" ? app.connect(LOCAL) : go(item.view))}>
           <Icon name={item.view} size={22} /><span>{item.label}</span>
         </button>
       {/each}
