@@ -32,6 +32,7 @@ rustup target add x86_64-pc-windows-gnu aarch64-linux-android
 ```
 
 Xcode is not needed, Command Line Tools are enough. Android needs JDK 17, the SDK and the NDK.
+The git server keeps only the latest release, GitHub keeps all of them.
 The APK is signed with `src-tauri/gen/android/keystore.properties` and `release.jks`. They are not in git, but do not lose them: without them an update will not install over the existing app.
 
 ## Development

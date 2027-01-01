@@ -3,9 +3,10 @@
 #   ./build.sh [macos] [windows] [android]
 #   ./build.sh publish   puts the packages of this version on the git server
 #                        as release v<version>, the only release there; the
-#                        commit must be pushed. Older tags stay. The same
-#                        release goes to GitHub too if the remote origin-gh
-#                        points there (needs gh, signed in).
+#                        commit must be pushed. The same release goes to
+#                        GitHub too if the remote origin-gh points there
+#                        (needs gh, signed in); GitHub keeps all releases.
+#                        Tags stay everywhere.
 set -eu
 cd "$(dirname "$0")"
 
@@ -77,7 +78,7 @@ publish() {
   github
 }
 
-# The same release on GitHub, the only one there too.
+# The same release on GitHub, where the older ones stay.
 github() {
   gh_repo=$(git remote get-url origin-gh 2>/dev/null | sed -nE 's#\.git$##; s#^https://github\.com/##p')
   [ -n "$gh_repo" ] || return 0
@@ -91,10 +92,6 @@ github() {
       gh release create "$tag" $files -R "$gh_repo" --verify-tag --title "$tag" --notes-file - >/dev/null
   fi
   echo "Uploaded the packages to GitHub"
-  for old in $(gh release list -R "$gh_repo" --limit 50 --json tagName -q ".[] | select(.tagName != \"$tag\") | .tagName"); do
-    gh release delete "$old" -R "$gh_repo" --yes
-    echo "Removed the older GitHub release $old"
-  done
   echo "https://github.com/$gh_repo/releases/tag/$tag"
 }
 
