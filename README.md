@@ -23,17 +23,26 @@ An SSH client for macOS, Windows and Android from one codebase: Tauri 2, a Rust 
 ## Build
 
 ```sh
-brew install rustup node mingw-w64 makensis
-rustup default stable
-rustup target add x86_64-pc-windows-gnu aarch64-linux-android
-./build.sh              # all platforms, output in release/
-./build.sh android      # just one
-./build.sh publish      # release v<version> with the packages on the git server and GitHub
+ci-cd-exec/build.sh            # all platforms, output in installers/
+ci-cd-exec/build.sh android    # just one
 ```
 
-Xcode is not needed, Command Line Tools are enough. Android needs JDK 17, the SDK and the NDK.
-The git server keeps only the latest release, GitHub keeps all of them.
+It installs the tools that are missing, **deletes the old build first**, builds a new one from `main` and cleans up after itself. Downloaded packages and compiled libraries stay for the next build.
+
+Xcode is not needed, Command Line Tools are enough.
 The APK is signed with `src-tauri/gen/android/keystore.properties` and `release.jks`. They are not in git, but do not lose them: without them an update will not install over the existing app.
+
+## Release
+
+Raise `version` in `src-tauri/tauri.conf.json`, commit, then:
+
+```sh
+ci-cd-exec/push.sh             # or: ci-cd-exec/push.sh "Notes"
+```
+
+It pushes `main` and publishes the three files as release `v<version>` on both git servers, `origin` (Forgejo) and `origin-gh` (GitHub). If `installers/` has no build of this commit, it builds first. Without new notes, the message of the commit that set the version is used. If the version is out already and the app has not changed, only the code is pushed. It needs `jq` and a signed-in `gh`.
+
+Forgejo and this Mac keep only the latest release, GitHub keeps all of them.
 
 ## Development
 
